@@ -174,3 +174,9 @@
 - 只讀：對雲端只做 SELECT／PRAGMA（`dumpTables`），本機用 `initSchema`＋`importTables` 重建；token 是 Turso Read Only，實測寫入會被 Turso 擋（`SQL write operations are forbidden`）。
 - 注意：快照只有帳務資料（股票、交易、FIFO 批次、已實現損益、配息、設定）；歷史股價不在 DB 裡，回測需另抓（可沿用 `YahooFinanceProvider.fetchTickerBars`）。
 - 程式：`scripts/pull-snapshot.mts`、`scripts/lib/snapshot.mts`；測試 `scripts/test-snapshot.mts`（4）。
+
+## 漲跌顏色可自訂（2026-12-02）
+- 預設改為台股慣例「紅漲綠跌」；設定頁「漲跌顏色」可一鍵切換「綠漲紅跌（美股慣例）」或用顏色選擇器自訂，停手 0.4 秒自動儲存。
+- 存在 DB settings `color_up` / `color_down`（#RRGGBB；網頁版寫入白名單＋格式驗證）。桌面與網頁各自的資料庫各記一份。
+- 實作：`src/theme/UpDownColors.tsx`（Provider 讀設定 → 設 CSS 變數 `--up`/`--down`；`useUpDown()` 給 SVG 圖表用）、`src/index.css` 以 Tailwind `@theme` 定義 `text-up`／`text-down`／`bg-up/15`…。套用處：金額顯示（CurrencyDisplay）、行情小卡、行情頁（匯率區間變化、K 棒、成交量、提示框）、分析頁（期間／今日漲跌、每日損益長條）、雷達（漲跌 %、法人買賣超、K 棒）。
+- 不屬於漲跌的紅綠維持原樣：規則符合／不符合、交易類型（賣出）、雷達訊號好壞（勝率、RSI、法人訊號）、錯誤訊息。

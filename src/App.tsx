@@ -11,10 +11,12 @@ import Market from './screens/Market';
 import AuthGate from './components/AuthGate';
 import DesktopOnly from './components/DesktopOnly';
 import { isWeb } from './api';
+import { UpDownProvider } from './theme/UpDownColors';
 
 export default function App() {
   return (
     <AuthGate>
+    <UpDownProvider>
     <HashRouter>
       <div className="flex flex-col h-screen bg-slate-950 text-slate-100 overflow-hidden">
 
@@ -51,6 +53,7 @@ export default function App() {
 
       </div>
     </HashRouter>
+    </UpDownProvider>
     </AuthGate>
   );
 }

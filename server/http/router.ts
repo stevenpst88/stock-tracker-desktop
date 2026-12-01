@@ -227,7 +227,7 @@ function buildRoutes(opts: ApiOptions): Route[] {
     r('GET', 'settings/:key', async (req, p) => json(await getSetting((await req.ctx()).db, v.settingKey(p.key)))),
     r('PUT', 'settings/:key', async (req, p) => {
       const key = v.writableSettingKey(p.key);
-      const value = v.settingValue(await req.body());
+      const value = v.settingValue(await req.body(), key);
       return ok(await setSetting((await req.ctx()).db, key, value));
     }),
 

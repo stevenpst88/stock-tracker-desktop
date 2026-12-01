@@ -18,7 +18,7 @@ export function formatTWD(value: number, decimals = 0): string {
 export default function CurrencyDisplay({ value, showSign = false, colorize = false, className, decimals = 0 }: Props) {
   const sign = showSign && value > 0 ? '+' : '';
   const colorClass = colorize
-    ? value > 0 ? 'text-emerald-400' : value < 0 ? 'text-red-400' : 'text-slate-400'
+    ? value > 0 ? 'text-up' : value < 0 ? 'text-down' : 'text-slate-400'
     : '';
 
   return (

@@ -418,7 +418,7 @@ function RadarCard({
   onDelete: () => void;
 }) {
   const pct = price?.pct ?? 0;
-  const pctColor = pct > 0 ? 'text-emerald-400' : pct < 0 ? 'text-red-400' : 'text-slate-400';
+  const pctColor = pct > 0 ? 'text-up' : pct < 0 ? 'text-down' : 'text-slate-400';
 
   // 計算距目標買入價、停損價、平均成本的百分比
   const distBuy  = (stock.buyAt    && price) ? ((price.price - stock.buyAt)    / stock.buyAt)    * 100 : null;
@@ -494,7 +494,7 @@ function RadarCard({
             <>
               <span>·</span>
               <span>平均 <span className={clsx('font-medium tabular-nums',
-                backtest.greenAvgReturn5d >= 0 ? 'text-emerald-400' : 'text-red-400')}>
+                backtest.greenAvgReturn5d >= 0 ? 'text-up' : 'text-down')}>
                 {backtest.greenAvgReturn5d >= 0 ? '+' : ''}{backtest.greenAvgReturn5d.toFixed(2)}%
               </span></span>
             </>
@@ -509,25 +509,25 @@ function RadarCard({
           <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
             <div className="flex justify-between">
               <span className="text-slate-500">外資</span>
-              <span className={clsx('font-medium tabular-nums', inst.foreignNet > 0 ? 'text-emerald-400' : inst.foreignNet < 0 ? 'text-red-400' : 'text-slate-400')}>
+              <span className={clsx('font-medium tabular-nums', inst.foreignNet > 0 ? 'text-up' : inst.foreignNet < 0 ? 'text-down' : 'text-slate-400')}>
                 {fmtShares(inst.foreignNet)}
               </span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">投信</span>
-              <span className={clsx('font-medium tabular-nums', inst.trustNet > 0 ? 'text-emerald-400' : inst.trustNet < 0 ? 'text-red-400' : 'text-slate-400')}>
+              <span className={clsx('font-medium tabular-nums', inst.trustNet > 0 ? 'text-up' : inst.trustNet < 0 ? 'text-down' : 'text-slate-400')}>
                 {fmtShares(inst.trustNet)}
               </span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">自營</span>
-              <span className={clsx('font-medium tabular-nums', inst.dealerNet > 0 ? 'text-emerald-400' : inst.dealerNet < 0 ? 'text-red-400' : 'text-slate-400')}>
+              <span className={clsx('font-medium tabular-nums', inst.dealerNet > 0 ? 'text-up' : inst.dealerNet < 0 ? 'text-down' : 'text-slate-400')}>
                 {fmtShares(inst.dealerNet)}
               </span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">合計</span>
-              <span className={clsx('font-bold tabular-nums', inst.totalNet > 0 ? 'text-emerald-400' : inst.totalNet < 0 ? 'text-red-400' : 'text-slate-400')}>
+              <span className={clsx('font-bold tabular-nums', inst.totalNet > 0 ? 'text-up' : inst.totalNet < 0 ? 'text-down' : 'text-slate-400')}>
                 {fmtShares(inst.totalNet)}
               </span>
             </div>
@@ -564,8 +564,8 @@ function RadarCard({
                 title={`最近 5 日合計累積：${fmtShares(trend.total5d)}`}
                 className={clsx(
                   'px-1.5 py-0.5 rounded font-medium tabular-nums',
-                  trend.total5d > 0 ? 'bg-emerald-900/30 text-emerald-400'
-                  : trend.total5d < 0 ? 'bg-red-900/30 text-red-400'
+                  trend.total5d > 0 ? 'bg-up/15 text-up'
+                  : trend.total5d < 0 ? 'bg-down/15 text-down'
                   : 'bg-slate-800 text-slate-400'
                 )}
               >

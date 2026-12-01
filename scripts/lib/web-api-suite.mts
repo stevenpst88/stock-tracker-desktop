@@ -277,6 +277,10 @@ export async function runWebApiSuite(label: string, mods: SuiteModules): Promise
       assert.equal((await call('/api/settings/whatever', { method: 'PUT', body: { value: '1' } })).status, 403);
       assert.equal((await call('/api/settings/BAD-KEY')).status, 400);
       assert.equal((await call('/api/settings/reserve_cash_twd', { method: 'PUT', body: { value: 5 } })).status, 400);
+      assert.equal((await call('/api/settings/color_up', { method: 'PUT', body: { value: '#ef4444' } })).status, 204);
+      assert.equal((await call('/api/settings/color_up')).data, '#ef4444');
+      assert.equal((await call('/api/settings/color_down', { method: 'PUT', body: { value: 'green' } })).status, 400);
+      assert.equal((await call('/api/settings/color_down', { method: 'PUT', body: { value: '#12345' } })).status, 400);
     });
 
     await test('dividends：sync 預覽 → import', async () => {

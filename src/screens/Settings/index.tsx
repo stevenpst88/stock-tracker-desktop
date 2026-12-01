@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
 import Modal from '../../components/Modal';
 import { formatTWD } from '../../components/CurrencyDisplay';
 import { STOCK_CATEGORIES, STOCK_CATEGORY_LABELS } from '../../../shared/types';
 import type { Stock, StockCategory, DataExportResult, DataImportResult } from '../../../shared/types';
 import { api, isWeb } from '../../api';
+import { UPDOWN_PRESETS, isHexColor, useUpDownSettings } from '../../theme/UpDownColors';
+import type { UpDown } from '../../theme/UpDownColors';
 
 const CASH_KEY = 'rules_holding_cash_twd';
 
@@ -17,6 +19,7 @@ export default function Settings() {
   return (
     <div className="p-6 space-y-8 max-w-5xl">
       <h1 className="text-xl font-bold text-slate-100">設定</h1>
+      <UpDownSection />
       <DataPortabilitySection />
       <ClassificationSection />
       <CashSection />
@@ -208,6 +211,70 @@ function BackupRef({ path }: { path: string }) {
     return <a className="text-blue-400 underline" href={path}>下載匯入前備份（JSON）</a>;
   }
   return <span className="font-mono break-all text-slate-300">{path}</span>;
+}
+
+// ── 漲跌顏色 ───────────────────────────────────────────
+function UpDownSection() {
+  const { colors, save } = useUpDownSettings();
+  const [draft, setDraft] = useState<UpDown>(colors);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => { setDraft(colors); }, [colors]);
+
+  async function apply(c: UpDown) {
+    setDraft(c);
+    setMsg(null);
+    try {
+      await save(c);
+      setMsg({ ok: true, text: '✓ 已儲存' });
+    } catch (e) {
+      setMsg({ ok: false, text: `儲存失敗：${(e as Error).message}` });
+    }
+  }
+
+  const activePreset = UPDOWN_PRESETS.find(p => p.colors.up === colors.up && p.colors.down === colors.down)?.key;
+
+  return (
+    <Section title="漲跌顏色" desc="所有漲跌數字、K 棒、成交量都會套用。預設為台股慣例「紅漲綠跌」，也可以自訂顏色。">
+      <div className="flex flex-wrap gap-2 mb-4">
+        {UPDOWN_PRESETS.map(p => (
+          <button
+            key={p.key}
+            onClick={() => apply(p.colors)}
+            className={clsx(btnClass, activePreset === p.key && 'ring-1 ring-blue-500 text-white')}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-6 text-sm">
+        {(['up', 'down'] as const).map(k => (
+          <label key={k} className="flex items-center gap-2 text-slate-300">
+            {k === 'up' ? '漲' : '跌'}
+            <input
+              type="color"
+              value={draft[k]}
+              onChange={e => {
+                const next = { ...draft, [k]: e.target.value };
+                setDraft(next);
+                // 顏色選擇器拖動時會連續觸發，停手 400ms 再存
+                if (timer.current) clearTimeout(timer.current);
+                timer.current = setTimeout(() => { if (isHexColor(next[k])) apply(next); }, 400);
+              }}
+              className="w-10 h-8 bg-transparent border border-slate-700 rounded cursor-pointer"
+            />
+            <span className="font-mono text-xs text-slate-500">{draft[k]}</span>
+          </label>
+        ))}
+        <span className="tabular-nums">
+          預覽：<span style={{ color: draft.up }}>▲ +1.23%</span>
+          <span className="mx-2 text-slate-600">／</span>
+          <span style={{ color: draft.down }}>▼ -1.23%</span>
+        </span>
+        {msg && <span className={clsx('text-xs', msg.ok ? 'text-slate-300' : 'text-red-400')}>{msg.text}</span>}
+      </div>
+    </Section>
+  );
 }
 
 // ── 標的分類 ───────────────────────────────────────────

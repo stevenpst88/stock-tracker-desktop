@@ -7,6 +7,7 @@ import {
 import Modal from '../../components/Modal';
 import type { RadarStock, PriceHistoryPoint } from '../../../shared/types';
 import { fmt, fmtPct } from './logic';
+import { useUpDown } from '../../theme/UpDownColors';
 import { api } from '../../api';
 
 interface Props {
@@ -114,8 +115,8 @@ export default function StockDetailModal({
     return [Math.max(0, allLow - pad), allHigh + pad];
   }, [chartData]);
 
-  const pctColor = currentPrice && currentPrice.pct > 0 ? 'text-emerald-400'
-    : currentPrice && currentPrice.pct < 0 ? 'text-red-400'
+  const pctColor = currentPrice && currentPrice.pct > 0 ? 'text-up'
+    : currentPrice && currentPrice.pct < 0 ? 'text-down'
     : 'text-slate-400';
 
   return (
@@ -259,8 +260,9 @@ export default function StockDetailModal({
 // ── 蠟燭實體（open-close）─────────────────────────────────
 function BodyShape(props: { x?: number; y?: number; width?: number; height?: number; payload?: ChartPoint }) {
   const { x = 0, y = 0, width = 0, height = 0, payload } = props;
+  const updown = useUpDown();
   if (!payload) return null;
-  const color = payload.isUp ? '#10b981' : '#ef4444';
+  const color = payload.isUp ? updown.up : updown.down;
   // 確保即使 open == close 也至少 1px 高度
   const h = Math.max(height, 1);
   return <rect x={x} y={y} width={width} height={h} fill={color} />;
@@ -269,8 +271,9 @@ function BodyShape(props: { x?: number; y?: number; width?: number; height?: num
 // ── 蠟燭蕊（high-low），畫成細直線 ───────────────────────
 function WickShape(props: { x?: number; y?: number; width?: number; height?: number; payload?: ChartPoint }) {
   const { x = 0, y = 0, width = 0, height = 0, payload } = props;
+  const updown = useUpDown();
   if (!payload) return null;
-  const color = payload.isUp ? '#10b981' : '#ef4444';
+  const color = payload.isUp ? updown.up : updown.down;
   const cx = x + width / 2;
   return <line x1={cx} y1={y} x2={cx} y2={y + height} stroke={color} strokeWidth={1} />;
 }
@@ -278,9 +281,10 @@ function WickShape(props: { x?: number; y?: number; width?: number; height?: num
 // ── 成交量 bar，依當日漲跌染色 ───────────────────────────
 function VolumeShape(props: { x?: number; y?: number; width?: number; height?: number; payload?: ChartPoint }) {
   const { x = 0, y = 0, width = 0, height = 0, payload } = props;
+  const updown = useUpDown();
   if (!payload) return null;
-  const color = payload.isUp ? '#10b98180' : '#ef444480';
-  return <rect x={x} y={y} width={width} height={height} fill={color} />;
+  const color = payload.isUp ? updown.up : updown.down;
+  return <rect x={x} y={y} width={width} height={height} fill={color} fillOpacity={0.5} />;
 }
 
 // ── Tooltip：顯示完整 OHLC + 量 ──────────────────────────
@@ -308,8 +312,8 @@ function KlineTooltip({ active, payload }: { active?: boolean; payload?: { paylo
 }
 
 function SummaryStat({ label, value, color }: { label: string; value: string; color?: 'emerald' | 'red' }) {
-  const colorClass = color === 'emerald' ? 'text-emerald-400'
-    : color === 'red' ? 'text-red-400'
+  const colorClass = color === 'emerald' ? 'text-up'
+    : color === 'red' ? 'text-down'
     : 'text-slate-200';
   return (
     <div className="bg-slate-800/40 border border-slate-800 rounded-lg px-3 py-2">

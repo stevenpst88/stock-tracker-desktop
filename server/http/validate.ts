@@ -163,6 +163,8 @@ export const WRITABLE_SETTING_KEYS: readonly string[] = [
   'cache_ttl_seconds',
   'brokerage_fee_rate',
   'transaction_tax_rate',
+  'color_up',
+  'color_down',
 ];
 const SETTING_KEY_RE = /^[a-z0-9_]{1,64}$/;
 
@@ -177,10 +179,13 @@ export function writableSettingKey(k: string): string {
   return k;
 }
 
-export function settingValue(body: unknown): string {
+export function settingValue(body: unknown, key?: string): string {
   const b = obj(body);
   if (typeof b.value !== 'string') throw bad('value 必須是字串');
   if (b.value.length > 1000) throw bad('value 太長');
+  if ((key === 'color_up' || key === 'color_down') && !/^#[0-9a-fA-F]{6}$/.test(b.value)) {
+    throw bad('顏色格式必須是 #RRGGBB');
+  }
   return b.value;
 }
 
