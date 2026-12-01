@@ -1,8 +1,8 @@
 // yahoo-finance2 v3: default export is the YahooFinance class constructor
 // Must use `new` to create an instance, otherwise methods throw "Call new YahooFinance() first"
 import YahooFinanceClass from 'yahoo-finance2';
-import type { IPriceProvider, RawDividend } from './IPriceProvider';
-import type { QuoteData, PriceHistoryPoint, MarketContext, FundamentalData } from '../../shared/types';
+import type { IPriceProvider, RawDividend } from './IPriceProvider.ts';
+import type { QuoteData, PriceHistoryPoint, MarketContext, FundamentalData } from '../../shared/types.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const yf = new (YahooFinanceClass as any)({ suppressNotices: ['yahooSurvey'] });

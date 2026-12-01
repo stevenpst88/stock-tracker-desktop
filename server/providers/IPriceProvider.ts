@@ -1,4 +1,4 @@
-import type { QuoteData, PriceHistoryPoint } from '../../shared/types';
+import type { QuoteData, PriceHistoryPoint } from '../../shared/types.ts';
 
 export interface RawDividend {
   date: string;     // YYYY-MM-DD
