@@ -27,7 +27,7 @@ export default function MarketStrip() {
               {q ? (
                 <>
                   <div className="text-lg font-semibold text-slate-100 tabular-nums mt-0.5">{fmt(q.value, t.decimals)}</div>
-                  <div className={clsx('text-xs tabular-nums', up ? 'text-emerald-400' : down ? 'text-red-400' : 'text-slate-400')}>
+                  <div className={clsx('text-xs tabular-nums', up ? 'text-up' : down ? 'text-down' : 'text-slate-400')}>
                     {q.change > 0 ? '+' : ''}{fmt(q.change, t.decimals)}（{q.changePct > 0 ? '+' : ''}{q.changePct.toFixed(2)}%）
                   </div>
                 </>

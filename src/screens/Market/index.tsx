@@ -4,6 +4,7 @@ import {
   Bar, CartesianGrid, ComposedChart, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import MarketStrip from '../../components/MarketStrip';
+import { useUpDown } from '../../theme/UpDownColors';
 import { api } from '../../api';
 import {
   MARKET_RANGES, MARKET_RANGE_LABELS, MARKET_TICKERS, alignCloses, marketInfo, normalizeOverlay, rangeStart, sma,
@@ -194,7 +195,7 @@ function UsdTwdChart() {
           <div><div className="text-xs text-slate-500">最新</div><div className="text-slate-100 tabular-nums">{f(stats.last)}</div></div>
           <div>
             <div className="text-xs text-slate-500">區間變化</div>
-            <div className={clsx('tabular-nums', stats.change > 0 ? 'text-emerald-400' : stats.change < 0 ? 'text-red-400' : 'text-slate-300')}>
+            <div className={clsx('tabular-nums', stats.change > 0 ? 'text-up' : stats.change < 0 ? 'text-down' : 'text-slate-300')}>
               {stats.change > 0 ? '+' : ''}{f(stats.change)}（{stats.pct > 0 ? '+' : ''}{stats.pct.toFixed(2)}%）
             </div>
           </div>
@@ -245,7 +246,8 @@ function CandleShape(props: { x?: number; y?: number; width?: number; height?: n
   const { open, close, high, low, up } = payload;
   const span = high - low || 1;
   const px = (v: number) => y + ((high - v) / span) * height;
-  const color = up ? '#34d399' : '#f87171';
+  const updown = useUpDown();
+  const color = up ? updown.up : updown.down;
   const bodyTop = px(Math.max(open, close));
   const bodyH = Math.max(1, px(Math.min(open, close)) - bodyTop);
   const cx = x + width / 2;
@@ -266,7 +268,7 @@ function CandleTooltip({ active, payload }: { active?: boolean; payload?: { payl
     <div style={tooltipStyle} className="px-3 py-2 text-slate-300 space-y-0.5">
       <div className="text-slate-100">{r.date}</div>
       <div>開 {f(r.open)}　高 {f(r.high)}</div>
-      <div>低 {f(r.low)}　收 <span className={r.up ? 'text-emerald-400' : 'text-red-400'}>{f(r.close)}</span></div>
+      <div>低 {f(r.low)}　收 <span className={r.up ? 'text-up' : 'text-down'}>{f(r.close)}</span></div>
       <div className="text-slate-400">MA5 {f(r.ma5)}　MA20 {f(r.ma20)}　MA60 {f(r.ma60)}</div>
       <div className="text-slate-400">量 {r.volume > 0 ? r.volume.toLocaleString('zh-TW') : '—'}</div>
     </div>
@@ -274,6 +276,7 @@ function CandleTooltip({ active, payload }: { active?: boolean; payload?: { payl
 }
 
 function CandleChart() {
+  const updown = useUpDown();
   const [range, setRange] = useState<MarketRange>('3mo');
   const [key, setKey] = useState<MarketKey>('taiex');
   const { data, errors, loading } = useBars([key], range);
@@ -345,7 +348,7 @@ function CandleChart() {
                   <YAxis tick={tick} width={64} tickFormatter={fmtVolume} />
                   <Tooltip content={() => null} />
                   <Bar dataKey="volume" name="成交量" isAnimationActive={false} shape={(p: { x?: number; y?: number; width?: number; height?: number; payload?: CandleRow }) => (
-                    <rect x={p.x} y={p.y} width={p.width} height={p.height} fill={p.payload?.up ? '#34d39966' : '#f8717166'} />
+                    <rect x={p.x} y={p.y} width={p.width} height={p.height} fill={p.payload?.up ? updown.up : updown.down} fillOpacity={0.4} />
                   )} />
                 </ComposedChart>
               </ResponsiveContainer>

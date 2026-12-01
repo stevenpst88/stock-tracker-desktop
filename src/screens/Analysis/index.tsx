@@ -9,6 +9,7 @@ import {
 } from 'recharts';
 import type { YearlyPnl } from '../../../shared/types';
 import { api } from '../../api';
+import { useUpDown } from '../../theme/UpDownColors';
 
 const COLORS_ALL = ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6','#06b6d4','#f97316','#ec4899'];
 const COLORS_ETF  = ['#10b981','#06b6d4','#34d399','#0d9488','#22d3ee','#6ee7b7','#67e8f9','#a7f3d0'];
@@ -17,6 +18,7 @@ const COLORS_STOCK= ['#3b82f6','#8b5cf6','#f59e0b','#ef4444','#f97316','#ec4899'
 interface HistoryPoint { date: string; value: number; cost: number; dailyChange: number; }
 
 export default function Analysis() {
+  const updown = useUpDown();
   const { data, loading } = usePortfolio();
   const [yearlyPnl, setYearlyPnl] = useState<YearlyPnl[]>([]);
   const [history, setHistory] = useState<HistoryPoint[]>([]);
@@ -123,7 +125,7 @@ export default function Analysis() {
             <span className="text-sm font-medium text-slate-300">資產走勢</span>
             {/* 期間總漲跌 */}
             {history.length > 1 && (
-              <span className={`text-sm font-semibold ${isPositive ? 'text-emerald-400' : 'text-red-400'}`}>
+              <span className={`text-sm font-semibold ${isPositive ? 'text-up' : 'text-down'}`}>
                 期間：{isPositive ? '+' : ''}{formatTWD(totalChange)}
                 <span className="text-xs text-slate-500 ml-1">
                   ({((totalChange / history[0].value) * 100).toFixed(2)}%)
@@ -135,8 +137,8 @@ export default function Analysis() {
               <span className={clsx(
                 'text-sm font-semibold px-2 py-0.5 rounded',
                 latestPoint.dailyChange >= 0
-                  ? 'bg-emerald-900/30 text-emerald-300'
-                  : 'bg-red-900/30 text-red-300',
+                  ? 'bg-up/15 text-up'
+                  : 'bg-down/15 text-down',
               )}>
                 今日：{latestPoint.dailyChange >= 0 ? '+' : ''}{formatTWD(latestPoint.dailyChange)}
                 <span className="text-xs ml-1 opacity-80">
@@ -257,7 +259,7 @@ export default function Analysis() {
                 {historyChartData.map((entry, index) => (
                   <Cell
                     key={index}
-                    fill={entry.dailyChange >= 0 ? '#10b981' : '#ef4444'}
+                    fill={entry.dailyChange >= 0 ? updown.up : updown.down}
                   />
                 ))}
               </Bar>

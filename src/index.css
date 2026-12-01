@@ -1,5 +1,15 @@
 @import "tailwindcss";
 
+/* 漲跌顏色：預設紅漲綠跌，設定頁可改（UpDownProvider 會覆寫 --up / --down） */
+:root {
+  --up: #f87171;
+  --down: #34d399;
+}
+@theme inline {
+  --color-up: var(--up);
+  --color-down: var(--down);
+}
+
 @layer base {
   * {
     box-sizing: border-box;
