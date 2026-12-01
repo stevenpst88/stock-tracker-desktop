@@ -149,3 +149,8 @@
 - 測試：`scripts/lib/web-api-suite.mts` 加 7 個 Google 測試（模擬 token endpoint：PKCE verifier 對 challenge、state／過期／取消、白名單外、未驗證 Email、aud／nonce／iss／exp 錯誤、換 token 失敗、白名單移除即失效、只留 Google），原始碼與打包版各 25/25。
 - 實測：使用者在正式網站用 Google 登入成功；移除 `AUTH_PASSWORD_HASH` 後 `/api/auth/config` = `{google:true,password:false}`、密碼登入 404。
 - 未清：Preview 環境還留著 Phase 3 驗證用的測試 `AUTH_PASSWORD_HASH`／`SESSION_SECRET`（Preview 受 Vercel Authentication 保護且沒接 DB）。
+
+## Vercel 連 GitHub 自動部署（2026-12-02）
+- `stock-tracker-web` 已用 `vercel git connect` 連上 `stevenpst88/stock-tracker-desktop`，Production Branch = `main`：合併進 main 自動部署正式版；其他分支與 PR 自動產生 Preview（受 Vercel Authentication 保護、沒接資料庫，只用來看建置是否成功）。
+- 建置設定以 repo 內的 `vercel.json` 為準（`ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci`、`npm run build:web`）；專案頁顯示的 Framework 預設值會被它覆蓋。注意 `package.json` 的 `build` 是 electron-forge，不能拿掉 `vercel.json` 的 buildCommand。
+- 手動部署仍可用：`npx vercel deploy --prod --scope stevens-projects-d974539b`（一律明寫 `--prod` 或 `--target preview`）。
