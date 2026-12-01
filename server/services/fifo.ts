@@ -27,17 +27,26 @@ function rowToLot(row: FifoLotRow): FifoLot {
   };
 }
 
+/** 手續費＝無條件捨去(成交金額 × 費率 × 折扣)，且不低於最低手續費（成交金額為 0 時為 0） */
+export function calcBrokerage(gross: number, brokerageRate = 0.001425, discount = 1, minFee = 0): number {
+  if (!(gross > 0)) return 0;
+  // 加極小值避免 0.1425% × 0.28 之類的浮點誤差把整數邊界捨掉
+  return Math.max(minFee, Math.floor(gross * brokerageRate * discount + 1e-7));
+}
+
 export function calcFees(
   type: 'BUY' | 'SELL' | 'DIVIDEND',
   shares: number,
   pricePerShare: number,
   brokerageRate = 0.001425,
   taxRate = 0.003,
+  discount = 1,
+  minFee = 0,
 ): { brokerageFee: number; transactionTax: number; netAmount: number } {
   const gross = shares * pricePerShare;
   // 配息不需要手續費與證交稅
-  const brokerageFee = type === 'DIVIDEND' ? 0 : Math.floor(gross * brokerageRate);
-  const transactionTax = type === 'SELL' ? Math.floor(gross * taxRate) : 0;
+  const brokerageFee = type === 'DIVIDEND' ? 0 : calcBrokerage(gross, brokerageRate, discount, minFee);
+  const transactionTax = type === 'SELL' ? Math.floor(gross * taxRate + 1e-7) : 0;
   // BUY：實際付出 = 股票金額 + 手續費
   // SELL：實際收入 = 金額 - 手續費 - 證交稅
   // DIVIDEND：實際收入 = perShare × shares（全額）

@@ -14,6 +14,7 @@ import { getRealizedPnl, getYearlyPnl } from '../services/fifo.ts';
 import { buildPortfolioSummary, buildPortfolioHistory } from '../services/portfolio.ts';
 import { previewDividendSync } from '../services/dividends.ts';
 import { runRulesCheck } from '../services/rules.ts';
+import { applyFeeRecalc, previewFeeRecalc } from '../services/fees.ts';
 import { getSetting, setSetting } from '../services/settings.ts';
 import { buildExportJson, defaultExportFileName, importTables, parseExportJson } from '../services/dataPortability.ts';
 import {
@@ -214,6 +215,16 @@ function buildRoutes(opts: ApiOptions): Route[] {
       return json({ ok: true });
     }),
     r('GET', 'prices/:code', async (req, p) => ok(await (await req.ctx()).priceService.getPrice(v.code(p.code, 'code')))),
+
+    // --- 手續費重算（依目前折扣設定；執行前先備份到 DB） ---
+    r('GET', 'fees/recalc', async req => ok(await previewFeeRecalc((await req.ctx()).db))),
+    r('POST', 'fees/recalc', async req => {
+      const { db } = await req.ctx();
+      const { json: backupJson } = await buildExportJson(db, new Date(now()));
+      const backupId = await saveImportBackup(db, backupJson, new Date(now()));
+      const out = await applyFeeRecalc(db);
+      return json({ ...out, backupPath: `/api/data/backups/${backupId}` });
+    }),
 
     // --- 行情（匯率、原油、指數） ---
     r('GET', 'market/board', async req => ok(await (await req.ctx()).marketService.getBoard())),

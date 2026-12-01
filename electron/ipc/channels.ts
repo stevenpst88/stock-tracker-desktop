@@ -50,6 +50,9 @@ export const IPC = {
 
   MARKET_BOARD:         'market:board',
   MARKET_HISTORY:       'market:history',
+
+  FEES_RECALC_PREVIEW:  'fees:recalc-preview',
+  FEES_RECALC_APPLY:    'fees:recalc-apply',
 } as const;
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC];

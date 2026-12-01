@@ -180,3 +180,10 @@
 - 存在 DB settings `color_up` / `color_down`（#RRGGBB；網頁版寫入白名單＋格式驗證）。桌面與網頁各自的資料庫各記一份。
 - 實作：`src/theme/UpDownColors.tsx`（Provider 讀設定 → 設 CSS 變數 `--up`/`--down`；`useUpDown()` 給 SVG 圖表用）、`src/index.css` 以 Tailwind `@theme` 定義 `text-up`／`text-down`／`bg-up/15`…。套用處：金額顯示（CurrencyDisplay）、行情小卡、行情頁（匯率區間變化、K 棒、成交量、提示框）、分析頁（期間／今日漲跌、每日損益長條）、雷達（漲跌 %、法人買賣超、K 棒）。
 - 不屬於漲跌的紅綠維持原樣：規則符合／不符合、交易類型（賣出）、雷達訊號好壞（勝率、RSI、法人訊號）、錯誤訊息。
+
+## 手續費折扣與對帳（2026-12-02）
+- 起因：使用者用券商「證券未實現彙總」CSV 對帳，發現成本與現值有落差。比對後：券商手續費為 **2.8 折**（`floor(成交金額 × 0.1425% × 0.28)`，5 檔反推全吻合）；券商現值＝市值－預估賣出手續費（同折扣）－證交稅（ETF 0.1%、個股 0.3%），app 原本已扣賣出費用但用全額費率。
+- 新設定（設定頁「手續費（券商折扣）」）：`brokerage_discount`（0.01～1，UI 以「折」輸入）、`brokerage_min_fee`（整數元）。新增交易試算、總覽現值都套用。
+- 「重算現有交易手續費」：預覽會變動的交易與合計差額 → 確認 → 先備份（網頁：DB 內備份可下載；桌面：VACUUM INTO 到 userData/backups）→ 更新手續費並 `rebuildLedger` 依日期重建全部 FIFO 批次與已實現損益（避開「已部分賣出的買入不能改」的限制）。只重算手續費；證交稅保持使用者輸入值，與規定試算不同的賣出另外列出提醒。
+- 用使用者快照複本驗證：設 2.8 折＋修正一筆資料後，6 檔的成本與現值與券商完全一致（個別現值差 1～4 元為券商捨入差）。
+- 程式：`server/services/feeConfig.ts`、`server/services/fees.ts`、`fifo.ts` `calcBrokerage`、`transactions.ts` `rebuildLedger`；API `GET/POST /api/fees/recalc`、IPC `fees:recalc-preview/apply`；測試 `scripts/test-fees.mts`（6）。

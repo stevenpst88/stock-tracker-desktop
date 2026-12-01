@@ -7,6 +7,7 @@ import type { Stock, StockCategory, DataExportResult, DataImportResult } from '.
 import { api, isWeb } from '../../api';
 import { UPDOWN_PRESETS, isHexColor, useUpDownSettings } from '../../theme/UpDownColors';
 import type { UpDown } from '../../theme/UpDownColors';
+import type { FeeRecalcPreview, FeeRecalcResult } from '../../../server/services/fees.ts';
 
 const CASH_KEY = 'rules_holding_cash_twd';
 
@@ -20,6 +21,7 @@ export default function Settings() {
     <div className="p-6 space-y-8 max-w-5xl">
       <h1 className="text-xl font-bold text-slate-100">設定</h1>
       <UpDownSection />
+      <FeeSection />
       <DataPortabilitySection />
       <ClassificationSection />
       <CashSection />
@@ -273,6 +275,148 @@ function UpDownSection() {
         </span>
         {msg && <span className={clsx('text-xs', msg.ok ? 'text-slate-300' : 'text-red-400')}>{msg.text}</span>}
       </div>
+    </Section>
+  );
+}
+
+// ── 手續費（券商折扣） ─────────────────────────────────
+function FeeSection() {
+  const [discountZhe, setDiscountZhe] = useState('');   // 以「折」輸入：2.8 → 0.28；空白＝不打折
+  const [minFee, setMinFee] = useState('');
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [preview, setPreview] = useState<FeeRecalcPreview | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<FeeRecalcResult | null>(null);
+
+  useEffect(() => {
+    Promise.all([api.settings.get('brokerage_discount'), api.settings.get('brokerage_min_fee')]).then(([d, m]) => {
+      const dn = Number(d);
+      setDiscountZhe(d && Number.isFinite(dn) && dn > 0 && dn < 1 ? String(Math.round(dn * 1000) / 100) : '');
+      setMinFee(m ?? '');
+    }).catch(() => {});
+  }, []);
+
+  async function saveSettings() {
+    setMsg(null);
+    const z = discountZhe.trim();
+    const zn = Number(z);
+    if (z !== '' && (!Number.isFinite(zn) || zn <= 0 || zn > 10)) {
+      setMsg({ ok: false, text: '折扣請填 0～10 之間的數字（例如 2.8 折填 2.8；不打折留空或填 10）' });
+      return;
+    }
+    const m = minFee.trim();
+    if (m !== '' && (!/^\d+$/.test(m) || Number(m) > 1000)) {
+      setMsg({ ok: false, text: '最低手續費請填 0～1000 的整數（元）' });
+      return;
+    }
+    try {
+      await api.settings.set('brokerage_discount', z === '' ? '1' : String(Math.round(zn * 1000) / 10000));
+      await api.settings.set('brokerage_min_fee', m === '' ? '0' : m);
+      setMsg({ ok: true, text: '✓ 已儲存，新增交易會依此試算手續費；總覽的現值也會依此扣除預估賣出手續費' });
+    } catch (e) {
+      setMsg({ ok: false, text: `儲存失敗：${(e as Error).message}` });
+    }
+  }
+
+  async function openPreview() {
+    setResult(null);
+    setBusy(true);
+    try {
+      setPreview(await api.fees.previewRecalc());
+    } catch (e) {
+      setMsg({ ok: false, text: `無法試算：${(e as Error).message}` });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function applyRecalc() {
+    setBusy(true);
+    try {
+      setResult(await api.fees.applyRecalc());
+      setPreview(null);
+    } catch (e) {
+      setMsg({ ok: false, text: `重算失敗（資料未變動）：${(e as Error).message}` });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Section
+      title="手續費（券商折扣）"
+      desc="手續費＝成交金額 × 0.1425% × 折扣，無條件捨去，且不低於最低手續費。電子下單常見 2.8 折、6 折，請依你的券商填寫。"
+    >
+      <div className="flex flex-wrap items-end gap-4 text-sm">
+        <label className="space-y-1">
+          <div className="text-xs text-slate-400">折扣（折）</div>
+          <input className={clsx(inputClass, 'w-28')} placeholder="不打折" value={discountZhe} onChange={e => setDiscountZhe(e.target.value)} />
+        </label>
+        <label className="space-y-1">
+          <div className="text-xs text-slate-400">最低手續費（元）</div>
+          <input className={clsx(inputClass, 'w-28')} placeholder="0" value={minFee} onChange={e => setMinFee(e.target.value)} />
+        </label>
+        <button className={btnClass} onClick={saveSettings}>儲存</button>
+        <button className={clsx(btnClass, 'border-amber-700/60 text-amber-200')} onClick={openPreview} disabled={busy}>
+          重算現有交易手續費…
+        </button>
+      </div>
+      {msg && <p className={clsx('text-xs mt-3', msg.ok ? 'text-slate-300' : 'text-red-400')}>{msg.text}</p>}
+      {result && (
+        <div className="mt-3 text-sm rounded-lg border border-slate-700 bg-slate-800/40 p-3 space-y-1">
+          <p className="text-slate-200">已重算 {result.updated} 筆交易的手續費，合計 {result.feeDiff > 0 ? '+' : ''}{formatTWD(result.feeDiff)} 元；FIFO 成本與已實現損益已一併更新。</p>
+          {result.backupPath && <p className="text-xs text-slate-400">重算前備份：<BackupRef path={result.backupPath} /></p>}
+        </div>
+      )}
+
+      {preview && (
+        <Modal title="重算現有交易手續費" onClose={() => setPreview(null)}>
+          <div className="space-y-3 text-sm text-slate-300">
+            <p>
+              依目前設定（{preview.config.discount < 1 ? `${Math.round(preview.config.discount * 1000) / 100} 折` : '不打折'}、
+              最低 {preview.config.minFee} 元），共有 <b className="text-slate-100">{preview.changes.length}</b> 筆買賣的手續費會改變，
+              合計 <b className="text-slate-100">{preview.feeDiff > 0 ? '+' : ''}{formatTWD(preview.feeDiff)}</b> 元。
+            </p>
+            {preview.changes.length > 0 && (
+              <div className="max-h-56 overflow-y-auto border border-slate-800 rounded-lg">
+                <table className="w-full text-xs">
+                  <thead className="text-slate-500 sticky top-0 bg-slate-900">
+                    <tr><th className="text-left px-2 py-1">日期</th><th className="text-left px-2 py-1">代號</th><th className="px-2 py-1">類型</th><th className="text-right px-2 py-1">手續費</th></tr>
+                  </thead>
+                  <tbody>
+                    {preview.changes.map(c => (
+                      <tr key={c.id} className="border-t border-slate-800">
+                        <td className="px-2 py-1">{c.date}</td><td className="px-2 py-1">{c.stockCode}</td>
+                        <td className="px-2 py-1 text-center">{c.type === 'BUY' ? '買' : '賣'}</td>
+                        <td className="px-2 py-1 text-right tabular-nums">{c.oldFee} → {c.newFee}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {preview.taxMismatches.length > 0 && (
+              <div className="text-xs text-amber-300 space-y-0.5">
+                <p>以下賣出的證交稅與規定試算不同，不會自動修改，請自行確認：</p>
+                {preview.taxMismatches.map(t => (
+                  <p key={t.id}>・{t.date} {t.stockCode}：記錄 {t.recorded} 元，試算 {t.expected} 元</p>
+                ))}
+              </div>
+            )}
+            <p className="text-xs text-slate-400">執行前會自動備份目前資料；FIFO 批次成本與已實現損益會依新手續費重新計算。</p>
+            <div className="flex justify-end gap-3 pt-1">
+              <button className={btnClass} onClick={() => setPreview(null)}>取消</button>
+              <button
+                className="text-sm px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white transition-colors disabled:opacity-50"
+                disabled={busy || preview.changes.length === 0}
+                onClick={applyRecalc}
+              >
+                {busy ? '重算中...' : `確認重算 ${preview.changes.length} 筆`}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </Section>
   );
 }
