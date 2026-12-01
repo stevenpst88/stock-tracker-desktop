@@ -396,7 +396,8 @@ export default function Analysis() {
       {yearlyPnl.length > 0 && (
         <div className="bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-800 text-sm font-medium text-slate-300">年度損益表</div>
-          <table className="w-full text-sm">
+          <div className="overflow-x-auto">
+          <table className="w-full text-sm whitespace-nowrap">
             <thead>
               <tr className="text-xs text-slate-500 border-b border-slate-800">
                 {['年度', '已實現損益', '配息收入', '合計', '交易筆數'].map(h => (
@@ -420,6 +421,7 @@ export default function Analysis() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
     </Shell>
@@ -446,7 +448,7 @@ function StatCard({ label, value, colorize = false, highlight = false }: {
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="p-6">{children}</div>;
+  return <div className="p-4 md:p-6">{children}</div>;
 }
 
 function EmptyState() {

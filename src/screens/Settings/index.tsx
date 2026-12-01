@@ -17,7 +17,7 @@ const btnClass =
 
 export default function Settings() {
   return (
-    <div className="p-6 space-y-8 max-w-5xl">
+    <div className="p-4 md:p-6 space-y-8 max-w-5xl">
       <h1 className="text-xl font-bold text-slate-100">設定</h1>
       <UpDownSection />
       <DataPortabilitySection />

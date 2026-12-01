@@ -364,7 +364,7 @@ function CandleChart() {
 
 export default function Market() {
   return (
-    <div className="p-6 space-y-6 max-w-6xl">
+    <div className="p-4 md:p-6 space-y-6 max-w-6xl">
       <h1 className="text-xl font-bold text-slate-100">行情</h1>
       <MarketStrip />
       <OverlayChart />

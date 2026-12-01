@@ -67,6 +67,9 @@ fs.writeFileSync(path.join(out, 'config.json'), JSON.stringify({
   version: 3,
   routes: [
     { src: '/(.*)', headers: securityHeaders, continue: true },
+    // service worker 與 manifest 要能即時更新，不可被長期快取
+    { src: '^/sw\\.js$', headers: { 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' }, continue: true },
+    { src: '^/manifest\\.webmanifest$', headers: { 'Cache-Control': 'no-cache', 'Content-Type': 'application/manifest+json' }, continue: true },
     // 所有 /api/* 都進同一個 function；原路徑放在 __path（function 內再做登入驗證與路由）
     { src: '^/api/(.*)$', dest: '/api?__path=$1' },
     { handle: 'filesystem' },

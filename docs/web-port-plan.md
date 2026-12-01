@@ -180,3 +180,10 @@
 - 存在 DB settings `color_up` / `color_down`（#RRGGBB；網頁版寫入白名單＋格式驗證）。桌面與網頁各自的資料庫各記一份。
 - 實作：`src/theme/UpDownColors.tsx`（Provider 讀設定 → 設 CSS 變數 `--up`/`--down`；`useUpDown()` 給 SVG 圖表用）、`src/index.css` 以 Tailwind `@theme` 定義 `text-up`／`text-down`／`bg-up/15`…。套用處：金額顯示（CurrencyDisplay）、行情小卡、行情頁（匯率區間變化、K 棒、成交量、提示框）、分析頁（期間／今日漲跌、每日損益長條）、雷達（漲跌 %、法人買賣超、K 棒）。
 - 不屬於漲跌的紅綠維持原樣：規則符合／不符合、交易類型（賣出）、雷達訊號好壞（勝率、RSI、法人訊號）、錯誤訊息。
+
+## PWA＋手機版面（2026-12-02）
+- PWA：`public/manifest.webmanifest`（standalone、深色主題、繁中）、`public/icons/`（由 `resources/icon.icns` 產生；原圖最大 256px，之後可換更清晰的大圖）、`public/sw.js`、`index.html` iOS meta（apple-touch-icon、black-translucent 狀態列、viewport-fit=cover）。只在網頁版正式建置註冊 service worker（Electron、開發模式不註冊）。
+- Service worker 策略：`/api/*` 一律不攔截、不快取（帳務與登入必須即時）；頁面網路優先、離線才用快取；`/assets/*`（檔名含雜湊）快取優先；圖示／manifest 先回快取再背景更新。`sw.js`、manifest 在 Vercel 設 `Cache-Control: no-cache`。
+- 手機版面（< 768px，Tailwind `md`）：側欄隱藏 → 底部導覽列（總覽／持倉／行情／交易／更多；更多＝分析、規則檢查、設定、登出）；網頁版手機隱藏頂部標題列；`h-dvh`＋safe-area 內距；頁面內距 `p-4 md:p-6`；持倉、交易紀錄改卡片列表；年度損益、規則檢查表格可左右滑動；Modal 限高可捲動；交易表單手機兩欄。
+- 驗證：內建瀏覽器手機尺寸截圖（持倉、總覽、交易、新增交易表單、更多選單、行情）；Chrome 實測 service worker 註冊並啟用、快取只有外殼、沒有任何 `/api`（測完已取消註冊）；1280px 版面不變；桌面版（最小寬 900px）維持側欄。內建瀏覽器本身不支援 service worker（註冊失敗是它的限制）。
+- 安裝：iPhone Safari →「分享」→「加入主畫面」；Android Chrome → 選單「安裝應用程式」。

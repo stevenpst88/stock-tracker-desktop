@@ -47,8 +47,8 @@ export default function Transactions() {
   }
 
   return (
-    <div className="p-6">
-      <div className="flex items-center justify-between mb-6">
+    <div className="p-4 md:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <h1 className="text-xl font-bold text-slate-100">交易紀錄</h1>
         <div className="flex gap-2">
           <button
@@ -67,7 +67,7 @@ export default function Transactions() {
       </div>
 
       {/* Filters */}
-      <div className="flex gap-3 mb-4">
+      <div className="flex flex-wrap gap-3 mb-4">
         <select
           value={filterCode}
           onChange={e => setFilterCode(e.target.value)}
@@ -97,6 +97,40 @@ export default function Transactions() {
         </div>
       ) : (
         <div className="bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
+          {/* 手機：卡片 */}
+          <div className="md:hidden divide-y divide-slate-800">
+            {txns.map(t => (
+              <div key={t.id} className="px-4 py-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-sm">
+                      <span className={clsx('font-medium', TYPE_COLORS[t.type])}>{TYPE_LABELS[t.type]}</span>
+                      <span className="font-medium text-slate-100">{t.stockCode}</span>
+                      <span className="text-xs text-slate-500 truncate">{stockMap.get(t.stockCode)?.name ?? ''}</span>
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      {t.date}・{t.shares.toLocaleString()} 股 × {formatTWD(t.pricePerShare, 2)}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0 text-sm tabular-nums">
+                    <CurrencyDisplay value={t.netAmount} colorize showSign />
+                  </div>
+                </div>
+                <div className="flex items-center justify-between mt-1.5 text-xs text-slate-500">
+                  <span className="truncate">
+                    手續費 {formatTWD(t.brokerageFee)}{t.transactionTax ? `・證交稅 ${formatTWD(t.transactionTax)}` : ''}
+                    {t.notes ? `・${t.notes}` : ''}
+                  </span>
+                  <span className="flex gap-4 shrink-0 ml-3">
+                    <button onClick={() => setEditingTxn(t)} className="text-blue-400">編輯</button>
+                    <button onClick={() => handleDelete(t.id)} className="text-slate-500">刪除</button>
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+          {/* 平板／電腦：表格 */}
+          <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-xs text-slate-500 border-b border-slate-800">
@@ -152,6 +186,7 @@ export default function Transactions() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 
@@ -338,7 +373,7 @@ function TransactionForm({ stocks, editingTxn, onClose, onSaved }: {
         </div>
 
         {/* Date & Shares & Price */}
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           <div>
             <label className="block text-xs text-slate-400 mb-1.5">日期</label>
             <input type="date" value={date} onChange={e => setDate(e.target.value)} className={inputClass} />

@@ -35,7 +35,7 @@ export default function Holdings() {
 
   return (
     <Shell>
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <h1 className="text-xl font-bold text-slate-100">持倉明細</h1>
         <div className="flex items-center gap-3">
           <span className="text-xs text-slate-500">股價更新：{updatedTime}</span>
@@ -55,6 +55,12 @@ export default function Holdings() {
         </div>
       ) : (
         <div className="bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
+          {/* 手機：卡片 */}
+          <div className="md:hidden divide-y divide-slate-800">
+            {holdings.map(h => <HoldingCard key={h.stockCode} h={h} />)}
+          </div>
+          {/* 平板／電腦：表格 */}
+          <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-xs text-slate-500 border-b border-slate-800 bg-slate-900/80">
@@ -96,9 +102,10 @@ export default function Holdings() {
               ))}
             </tbody>
           </table>
+          </div>
 
           {/* Footer totals */}
-          <div className="grid grid-cols-4 gap-4 px-4 py-3 border-t border-slate-800 bg-slate-800/30 text-sm">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 px-4 py-3 border-t border-slate-800 bg-slate-800/30 text-sm">
             <div>
               <span className="text-slate-500 text-xs">總成本</span>
               <div className="font-medium">{formatTWD(data?.totalCost ?? 0)}</div>
@@ -124,6 +131,38 @@ export default function Holdings() {
         </div>
       )}
     </Shell>
+  );
+}
+
+function HoldingCard({ h }: { h: HoldingSummary }) {
+  return (
+    <div className="px-4 py-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <span className="font-medium text-slate-100">{h.stockCode}</span>
+            <span className="text-xs text-slate-500 truncate">{h.stockName}</span>
+          </div>
+          <div className="text-xs text-slate-500 mt-0.5">
+            {h.totalShares.toLocaleString()} 股・均價 {formatTWD(h.avgCostPerShare, 2)}
+          </div>
+        </div>
+        <div className="text-right shrink-0">
+          <div className="text-slate-100 font-medium tabular-nums">{formatTWD(h.currentValue)}</div>
+          <div className="text-xs tabular-nums">
+            <CurrencyDisplay value={h.unrealizedPnl} showSign colorize />
+            <span className="text-slate-500">（</span>
+            <CurrencyDisplay value={h.unrealizedPnlPct} showSign colorize decimals={2} />
+            <span className="text-slate-500">%）</span>
+          </div>
+        </div>
+      </div>
+      <div className="flex justify-between text-xs text-slate-500 mt-1.5">
+        <span>現價 <span className="text-slate-300 tabular-nums">{formatTWD(h.currentPrice, 2)}</span></span>
+        <span>成本 <span className="text-slate-300 tabular-nums">{formatTWD(h.totalCost)}</span></span>
+        <span>今日 <CurrencyDisplay value={h.dayChangePct} showSign colorize decimals={2} />%</span>
+      </div>
+    </div>
   );
 }
 
@@ -212,5 +251,5 @@ function HoldingRow({ h, expanded, onToggle }: { h: HoldingSummary; expanded: bo
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="p-6">{children}</div>;
+  return <div className="p-4 md:p-6">{children}</div>;
 }
