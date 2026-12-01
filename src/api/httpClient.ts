@@ -205,6 +205,12 @@ export const webAuth = {
       throw e;
     }
   },
+  /** 目前登入者（Google Email 或「密碼登入」） */
+  me: () => request<{ ok: true; user: string }>('GET', 'me'),
+  /** 伺服器開放哪些登入方式（不需登入） */
+  config: () => request<{ google: boolean; password: boolean }>('GET', 'auth/config'),
+  /** 整頁導向 Google 登入 */
+  googleLogin: () => { window.location.assign(`${BASE}/auth/google/start`); },
   login: (password: string) => request('POST', 'login', { password }),
   logout: () => request('POST', 'logout', {}),
 };

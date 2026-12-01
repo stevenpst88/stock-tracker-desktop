@@ -1,0 +1,18 @@
+# 上傳到 Vercel 建置時排除（Vercel 遠端自己 npm ci＋npm run build:web）
+node_modules
+.vite
+.vercel
+out
+dist
+spikes
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+.env*
+stock-tracker-export*.json
+exports
+backups
+test-data

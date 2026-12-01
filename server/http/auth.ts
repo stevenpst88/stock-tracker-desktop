@@ -50,13 +50,43 @@ export async function verifyPassword(password: string, stored: string): Promise<
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-// ── Session token：base64url(payload).base64url(HMAC-SHA256) ──────────
-interface SessionPayload {
+// ── 簽章資料：base64url(JSON).base64url(HMAC-SHA256) ──────────
+function sign(data: string, secret: string): string {
+  return b64u(createHmac('sha256', secret).update(data).digest());
+}
+
+/** 把物件簽章成 token（session cookie 與 OAuth 暫存 cookie 共用） */
+export function signPayload(payload: object, secret: string): string {
+  const body = b64u(Buffer.from(JSON.stringify(payload)));
+  return `${body}.${sign(body, secret)}`;
+}
+
+/** 驗證簽章並解出物件；簽章不符或格式錯誤回 null（不檢查到期，由呼叫端檢查） */
+export function readSignedPayload<T>(token: string | undefined, secret: string): T | null {
+  if (!token) return null;
+  const dot = token.indexOf('.');
+  if (dot <= 0 || dot !== token.lastIndexOf('.')) return null;
+  const body = token.slice(0, dot);
+  const sig = fromB64u(token.slice(dot + 1));
+  const expected = fromB64u(sign(body, secret));
+  if (sig.length !== expected.length || !timingSafeEqual(sig, expected)) return null;
+  try {
+    const v = JSON.parse(fromB64u(body).toString('utf8')) as unknown;
+    return v && typeof v === 'object' ? (v as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+// ── Session ───────────────────────────────────────────────
+export interface SessionPayload {
   /** 簽發時間（秒） */
   iat: number;
   /** 到期時間（秒） */
   exp: number;
-  /** 密碼雜湊指紋：換密碼 → 舊 session 全部失效 */
+  /** 登入者：'password' 或 'google:<email>' */
+  sub: string;
+  /** 登入憑據指紋：密碼登入＝密碼雜湊指紋（換密碼即失效）；Google＝空字串（每次請求改查白名單） */
   pv: string;
 }
 
@@ -64,33 +94,18 @@ export function passwordFingerprint(passwordHash: string): string {
   return b64u(createHash('sha256').update(passwordHash).digest()).slice(0, 16);
 }
 
-function sign(data: string, secret: string): string {
-  return b64u(createHmac('sha256', secret).update(data).digest());
-}
-
-export function createSessionToken(secret: string, passwordHash: string, nowMs = Date.now()): string {
+export function createSessionToken(secret: string, sub: string, pv: string, nowMs = Date.now()): string {
   const iat = Math.floor(nowMs / 1000);
-  const payload: SessionPayload = { iat, exp: iat + SESSION_TTL_SECONDS, pv: passwordFingerprint(passwordHash) };
-  const body = b64u(Buffer.from(JSON.stringify(payload)));
-  return `${body}.${sign(body, secret)}`;
+  const payload: SessionPayload = { iat, exp: iat + SESSION_TTL_SECONDS, sub, pv };
+  return signPayload(payload, secret);
 }
 
-export function verifySessionToken(token: string | undefined, secret: string, passwordHash: string, nowMs = Date.now()): boolean {
-  if (!token) return false;
-  const dot = token.indexOf('.');
-  if (dot <= 0 || dot !== token.lastIndexOf('.')) return false;
-  const body = token.slice(0, dot);
-  const sig = fromB64u(token.slice(dot + 1));
-  const expected = fromB64u(sign(body, secret));
-  if (sig.length !== expected.length || !timingSafeEqual(sig, expected)) return false;
-  let payload: SessionPayload;
-  try {
-    payload = JSON.parse(fromB64u(body).toString('utf8')) as SessionPayload;
-  } catch {
-    return false;
-  }
-  if (typeof payload.exp !== 'number' || payload.exp * 1000 <= nowMs) return false;
-  return payload.pv === passwordFingerprint(passwordHash);
+/** 驗簽章＋到期；身分是否仍有效（密碼沒換、Email 仍在白名單）由呼叫端判斷 */
+export function readSessionToken(token: string | undefined, secret: string, nowMs = Date.now()): SessionPayload | null {
+  const p = readSignedPayload<SessionPayload>(token, secret);
+  if (!p || typeof p.exp !== 'number' || p.exp * 1000 <= nowMs) return null;
+  if (typeof p.sub !== 'string' || typeof p.pv !== 'string') return null;
+  return p;
 }
 
 // ── Cookie ──────────────────────────────────────────────

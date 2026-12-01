@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createLibsqlDb } from '../../server/db/libsqlAdapter.ts';
+import { createHash } from 'node:crypto';
 import { hashPassword } from '../../server/http/auth.ts';
 import type { IPriceProvider } from '../../server/providers/IPriceProvider.ts';
 import type { createApiHandler as CreateApiHandler } from '../../server/http/router.ts';
@@ -47,7 +48,20 @@ export async function runWebApiSuite(label: string, mods: SuiteModules): Promise
   };
 
   let clock = Date.parse('2026-12-01T03:00:00Z');
-  const env = { passwordHash: await hashPassword(PASSWORD, 2 ** 14) as string | undefined, sessionSecret: SECRET as string | undefined };
+  const env: Record<string, string | undefined> = { passwordHash: await hashPassword(PASSWORD, 2 ** 14), sessionSecret: SECRET };
+  // 模擬 Google token endpoint：回傳 googleClaims 組成的 id_token，並記下收到的參數
+  let googleClaims: Record<string, unknown> = {};
+  let googleTokenStatus = 200;
+  let lastTokenRequest: URLSearchParams | null = null;
+  const fakeGoogleFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    assert.equal(String(url), 'https://oauth2.googleapis.com/token');
+    lastTokenRequest = new URLSearchParams(String(init?.body ?? ''));
+    const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const idToken = `${enc({ alg: 'RS256' })}.${enc(googleClaims)}.c2ln`;
+    return new Response(JSON.stringify(googleTokenStatus === 200 ? { id_token: idToken } : { error: 'invalid_grant' }), {
+      status: googleTokenStatus, headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
   const getContext = mods.lazyContext(() => createLibsqlDb({ url: `file:${path.join(dir, 'web.db')}` }), () => fakeProvider);
   const handler = mods.createApiHandler({
     getContext,
@@ -55,6 +69,7 @@ export async function runWebApiSuite(label: string, mods: SuiteModules): Promise
     secureCookies: true,
     now: () => clock,
     log: () => {},
+    fetchImpl: fakeGoogleFetch,
   });
   const server = http.createServer((req, res) => { handler(req, res); });
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
@@ -70,7 +85,7 @@ export async function runWebApiSuite(label: string, mods: SuiteModules): Promise
     let body: string | undefined;
     if (o.raw !== undefined) { body = o.raw; headers['Content-Type'] = 'application/json'; }
     else if (o.body !== undefined) { body = JSON.stringify(o.body); headers['Content-Type'] = 'application/json'; }
-    const res = await fetch(base + p, { method: o.method ?? 'GET', headers, body });
+    const res = await fetch(base + p, { method: o.method ?? 'GET', headers, body, redirect: 'manual' });
     const text = await res.text();
     let data: unknown = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = text; }
@@ -356,6 +371,133 @@ export async function runWebApiSuite(label: string, mods: SuiteModules): Promise
       assert.equal(res.status, 200);
       assert.equal(res.data.length, 2);
       assert.equal((await call('/api?__path=transactions&stockCode=TEST2')).data.length, 1);
+    });
+
+    // ── Google 登入 ─────────────────────────────────────
+    const CLIENT_ID = 'test-client.apps.googleusercontent.com';
+    const passwordCookie = cookie;
+    const startGoogle = async () => {
+      const r = await call('/api/auth/google/start', { noCookie: true });
+      assert.equal(r.status, 302);
+      const loc = new URL(r.headers.get('location') ?? '');
+      const oauth = (r.headers.get('set-cookie') ?? '').split(';')[0];
+      return { r, loc, oauth };
+    };
+    const callback = (qs: string, oauth?: string) =>
+      call(`/api/auth/google/callback?${qs}`, { noCookie: true, headers: oauth ? { Cookie: oauth } : {} });
+    const goodClaims = (loc: URL) => ({
+      iss: 'https://accounts.google.com', aud: CLIENT_ID, exp: Math.floor(clock / 1000) + 3600,
+      nonce: loc.searchParams.get('nonce'), email: 'Owner@Example.com', email_verified: true,
+    });
+
+    await test('Google：未設定時不開放；設定後 auth/config 回報兩種方式', async () => {
+      assert.deepEqual((await call('/api/auth/config', { noCookie: true })).data, { google: false, password: true });
+      assert.equal((await call('/api/auth/google/start', { noCookie: true })).status, 404);
+      env.googleClientId = CLIENT_ID;
+      env.googleClientSecret = 'test-secret';
+      env.allowedGoogleEmails = 'owner@example.com, second@example.com';
+      assert.deepEqual((await call('/api/auth/config', { noCookie: true })).data, { google: true, password: true });
+    });
+
+    await test('Google：導向參數（PKCE S256、state、nonce、只要 openid email）與暫存 cookie', async () => {
+      const { loc, oauth, r } = await startGoogle();
+      assert.equal(loc.origin + loc.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
+      assert.equal(loc.searchParams.get('client_id'), CLIENT_ID);
+      assert.equal(loc.searchParams.get('response_type'), 'code');
+      assert.equal(loc.searchParams.get('scope'), 'openid email');
+      assert.equal(loc.searchParams.get('code_challenge_method'), 'S256');
+      assert.match(loc.searchParams.get('redirect_uri') ?? '', /^https:\/\/127\.0\.0\.1:\d+\/api\/auth\/google\/callback$/);
+      assert.ok((loc.searchParams.get('state') ?? '').length >= 20);
+      const sc = r.headers.get('set-cookie') ?? '';
+      assert.match(sc, /^st_oauth=/);
+      assert.match(sc, /Path=\/api\/auth\/google/);
+      assert.match(sc, /HttpOnly/);
+      assert.match(sc, /SameSite=Lax/);
+      assert.ok(oauth.length > 20);
+    });
+
+    await test('Google：成功登入 → 設 session、PKCE verifier 正確、/api/me 顯示 Email', async () => {
+      const { loc, oauth } = await startGoogle();
+      googleClaims = goodClaims(loc);
+      const r = await callback(`code=abc&state=${loc.searchParams.get('state')}`, oauth);
+      assert.equal(r.status, 200);
+      assert.match(r.text, /location\.replace\("\/"\)/);
+      const setCookies = r.headers.getSetCookie();
+      const session = setCookies.find(c => c.startsWith('st_session=')) ?? '';
+      assert.match(session, /HttpOnly/);
+      assert.match(session, /SameSite=Strict/);
+      assert.ok(setCookies.some(c => c.startsWith('st_oauth=;') && /Max-Age=0/.test(c)), '清掉 oauth cookie');
+      // 送給 Google 的 code_verifier 雜湊要等於導向時的 code_challenge
+      const verifier = lastTokenRequest!.get('code_verifier') ?? '';
+      assert.equal(createHash('sha256').update(verifier).digest('base64url'), loc.searchParams.get('code_challenge'));
+      assert.equal(lastTokenRequest!.get('client_secret'), 'test-secret');
+      assert.equal(lastTokenRequest!.get('redirect_uri'), loc.searchParams.get('redirect_uri'));
+      cookie = session.split(';')[0];
+      const me = await call('/api/me');
+      assert.equal(me.status, 200);
+      assert.equal(me.data.user, 'owner@example.com');
+      assert.equal((await call('/api/stocks')).status, 200);
+    });
+
+    await test('Google：state 不符／沒有暫存 cookie／過期／使用者取消 → 導回錯誤，不給 session', async () => {
+      const { loc, oauth } = await startGoogle();
+      googleClaims = goodClaims(loc);
+      const check = async (r: Awaited<ReturnType<typeof callback>>, code: string) => {
+        assert.equal(r.status, 302);
+        assert.equal(r.headers.get('location'), `/?login_error=${code}`);
+        assert.ok(!r.headers.getSetCookie().some(c => c.startsWith('st_session=')));
+      };
+      await check(await callback(`code=abc&state=wrong`, oauth), 'state');
+      await check(await callback(`code=abc&state=${loc.searchParams.get('state')}`), 'state');
+      await check(await callback(`error=access_denied&state=${loc.searchParams.get('state')}`, oauth), 'denied');
+      const saved = clock;
+      clock += 11 * 60_000;
+      await check(await callback(`code=abc&state=${loc.searchParams.get('state')}`, oauth), 'state');
+      clock = saved;
+    });
+
+    await test('Google：白名單外、未驗證 Email、aud／nonce／iss 不符、換 token 失敗 → 全部擋下', async () => {
+      const cases: Array<[string, (c: Record<string, unknown>) => void, string]> = [
+        ['白名單外', c => { c.email = 'stranger@example.com'; }, 'not_allowed'],
+        ['未驗證', c => { c.email_verified = false; }, 'token'],
+        ['aud', c => { c.aud = 'someone-else'; }, 'token'],
+        ['nonce', c => { c.nonce = 'replayed'; }, 'token'],
+        ['iss', c => { c.iss = 'https://evil.example'; }, 'token'],
+        ['過期', c => { c.exp = Math.floor(clock / 1000) - 3600; }, 'token'],
+      ];
+      for (const [name, mutate, code] of cases) {
+        const { loc, oauth } = await startGoogle();
+        const claims = goodClaims(loc);
+        mutate(claims);
+        googleClaims = claims;
+        const r = await callback(`code=abc&state=${loc.searchParams.get('state')}`, oauth);
+        assert.equal(r.headers.get('location'), `/?login_error=${code}`, name);
+        assert.ok(!r.headers.getSetCookie().some(c => c.startsWith('st_session=')), name);
+      }
+      const { loc, oauth } = await startGoogle();
+      googleClaims = goodClaims(loc);
+      googleTokenStatus = 400;
+      const r = await callback(`code=abc&state=${loc.searchParams.get('state')}`, oauth);
+      assert.equal(r.headers.get('location'), '/?login_error=exchange');
+      googleTokenStatus = 200;
+    });
+
+    await test('Google：Email 從白名單移除 → 既有 session 立刻失效', async () => {
+      env.allowedGoogleEmails = 'second@example.com';
+      assert.equal((await call('/api/me')).status, 401);
+      env.allowedGoogleEmails = 'owner@example.com';
+      assert.equal((await call('/api/me')).status, 200);
+    });
+
+    await test('只留 Google：拿掉密碼雜湊 → 密碼登入 404、舊密碼 session 失效、Google session 照常', async () => {
+      env.passwordHash = undefined;
+      assert.deepEqual((await call('/api/auth/config', { noCookie: true })).data, { google: true, password: false });
+      assert.equal((await login(PASSWORD, '10.4.0.1')).status, 404);
+      assert.equal((await call('/api/me', { noCookie: true, headers: { Cookie: passwordCookie } })).status, 401);
+      assert.equal((await call('/api/me')).status, 200);
+      // Google 也拿掉 → 沒有任何登入方式 → 500，不放行
+      env.googleClientId = undefined;
+      assert.equal((await call('/api/me')).status, 500);
     });
   } finally {
     await new Promise<void>(r => server.close(() => r()));
