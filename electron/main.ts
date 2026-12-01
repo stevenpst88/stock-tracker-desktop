@@ -2,8 +2,8 @@ import { app, BrowserWindow, dialog } from 'electron';
 import path from 'path';
 import { initDatabase } from './database/index';
 import { registerHandlers } from './ipc/handlers';
-import { YahooFinanceProvider } from './providers/yahooFinanceProvider';
-import { PriceService } from './services/priceService';
+import { YahooFinanceProvider } from '../server/providers/yahooFinanceProvider.ts';
+import { PriceService } from '../server/services/prices.ts';
 
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string;
 declare const MAIN_WINDOW_VITE_NAME: string;
@@ -60,13 +60,13 @@ function createWindow(): void {
   }
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   try {
     console.log('[Main] Initializing database...');
-    initDatabase();
+    const db = await initDatabase();
     console.log('[Main] Database initialized');
     const provider = new YahooFinanceProvider();
-    const priceService = new PriceService(provider);
+    const priceService = new PriceService(db, provider);
     registerHandlers(priceService);
     console.log('[Main] Handlers registered');
     createWindow();

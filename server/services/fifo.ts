@@ -1,5 +1,9 @@
-import { getDb } from '../database/index';
-import type { FifoLot, RealizedPnlRecord } from '../../shared/types';
+// FIFO 批次（fifo_lots）與已實現損益（realized_pnl）。
+// processBuy / processSell / undoBuy / undoSell 都必須在呼叫端的 db.transaction 內執行（傳入 tx）。
+import type { FifoLot, RealizedPnlRecord } from '../../shared/types.ts';
+import type { DbExecutor } from '../db/types.ts';
+
+const EPS = 0.0001;
 
 interface FifoLotRow {
   id: number;
@@ -43,21 +47,31 @@ export function calcFees(
   return { brokerageFee, transactionTax, netAmount };
 }
 
-export function processBuy(txnId: number, stockCode: string, date: string, shares: number, pricePerShare: number, brokerageFee: number): void {
+export async function processBuy(
+  tx: DbExecutor, txnId: number, stockCode: string, date: string,
+  shares: number, pricePerShare: number, brokerageFee: number,
+): Promise<void> {
   const costPerShare = (shares * pricePerShare + brokerageFee) / shares;
-  getDb().prepare(`
+  await tx.run(`
     INSERT INTO fifo_lots (transaction_id, stock_code, purchase_date, original_shares, remaining_shares, cost_per_share)
     VALUES (?, ?, ?, ?, ?, ?)
-  `).run(txnId, stockCode, date, shares, shares, costPerShare);
+  `, [txnId, stockCode, date, shares, shares, costPerShare]);
 }
 
-export function processSell(txnId: number, stockCode: string, date: string, shares: number, sellPrice: number, brokerageFee: number, transactionTax: number): void {
-  const db = getDb();
-  const lots = db.prepare(`
+/**
+ * FIFO 賣出：依 purchase_date, id 由舊到新消耗批次，逐批寫 realized_pnl。
+ * 防重複消耗：扣庫存的 UPDATE 帶「剩餘量仍足夠」條件，影響 0 列就代表批次已被別的交易動過 → 丟例外回滾。
+ * （正常情況下 db.transaction 已序列化寫入，這是第二道防線。）
+ */
+export async function processSell(
+  tx: DbExecutor, txnId: number, stockCode: string, date: string,
+  shares: number, sellPrice: number, brokerageFee: number, transactionTax: number,
+): Promise<void> {
+  const lots = await tx.all<FifoLotRow>(`
     SELECT * FROM fifo_lots
     WHERE stock_code = ? AND remaining_shares > 0
     ORDER BY purchase_date ASC, id ASC
-  `).all(stockCode) as unknown as FifoLotRow[];
+  `, [stockCode]);
 
   let remaining = shares;
   const totalFees = brokerageFee + transactionTax;
@@ -72,46 +86,67 @@ export function processSell(txnId: number, stockCode: string, date: string, shar
     const attributedTax = transactionTax * feeProportion;
     const netProfit = grossProfit - attributedFee;
 
-    db.prepare(`
+    const upd = await tx.run(
+      'UPDATE fifo_lots SET remaining_shares = remaining_shares - ? WHERE id = ? AND remaining_shares >= ?',
+      [taken, lot.id, taken - 1e-9],
+    );
+    if (upd.changes !== 1) {
+      throw new Error(`庫存批次已被其他交易變動（${stockCode} lot ${lot.id}），請重試`);
+    }
+
+    await tx.run(`
       INSERT INTO realized_pnl
         (sell_txn_id, lot_id, stock_code, sell_date, shares_sold, cost_per_share,
          sell_price, gross_profit, brokerage_fee, transaction_tax, net_profit)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(txnId, lot.id, stockCode, date, taken, lot.cost_per_share,
-           sellPrice, grossProfit, attributedBrokerage, attributedTax, netProfit);
-
-    db.prepare('UPDATE fifo_lots SET remaining_shares = remaining_shares - ? WHERE id = ?')
-      .run(taken, lot.id);
+    `, [txnId, lot.id, stockCode, date, taken, lot.cost_per_share,
+        sellPrice, grossProfit, attributedBrokerage, attributedTax, netProfit]);
 
     remaining -= taken;
   }
 
-  if (remaining > 0.0001) {
+  if (remaining > EPS) {
     throw new Error(`庫存不足：${stockCode} 尚缺 ${remaining.toFixed(2)} 股`);
   }
 }
 
-export function undoSell(txnId: number): void {
-  const db = getDb();
-  const records = db.prepare('SELECT lot_id, shares_sold FROM realized_pnl WHERE sell_txn_id = ?').all(txnId) as unknown as Array<{
-    lot_id: number; shares_sold: number;
-  }>;
-
+/** 還原賣出：把消耗的股數加回批次，刪除對應 realized_pnl */
+export async function undoSell(tx: DbExecutor, txnId: number): Promise<void> {
+  const records = await tx.all<{ lot_id: number; shares_sold: number }>(
+    'SELECT lot_id, shares_sold FROM realized_pnl WHERE sell_txn_id = ?', [txnId],
+  );
   for (const r of records) {
-    db.prepare('UPDATE fifo_lots SET remaining_shares = remaining_shares + ? WHERE id = ?')
-      .run(r.shares_sold, r.lot_id);
+    await tx.run('UPDATE fifo_lots SET remaining_shares = remaining_shares + ? WHERE id = ?', [r.shares_sold, r.lot_id]);
   }
-  db.prepare('DELETE FROM realized_pnl WHERE sell_txn_id = ?').run(txnId);
+  await tx.run('DELETE FROM realized_pnl WHERE sell_txn_id = ?', [txnId]);
 }
 
-export function getLotsForStock(stockCode: string): FifoLot[] {
-  const rows = getDb().prepare(`
-    SELECT * FROM fifo_lots WHERE stock_code = ? ORDER BY purchase_date ASC, id ASC
-  `).all(stockCode) as unknown as FifoLotRow[];
+/**
+ * 還原買入：刪除該筆買入的批次。
+ * requireUnconsumed=true（修改交易）時，若批次已部分賣出則拒絕。
+ */
+export async function undoBuy(tx: DbExecutor, txnId: number, requireUnconsumed: boolean): Promise<void> {
+  if (requireUnconsumed) {
+    const lot = await tx.get<{ original_shares: number; remaining_shares: number }>(
+      'SELECT original_shares, remaining_shares FROM fifo_lots WHERE transaction_id = ?', [txnId],
+    );
+    if (lot && lot.remaining_shares < lot.original_shares - EPS) {
+      throw new Error('此筆買入已部分賣出，請先刪除對應的賣出交易才能修改');
+    }
+  }
+  await tx.run('DELETE FROM fifo_lots WHERE transaction_id = ?', [txnId]);
+}
+
+export async function getLotsForStock(db: DbExecutor, stockCode: string): Promise<FifoLot[]> {
+  const rows = await db.all<FifoLotRow>(
+    'SELECT * FROM fifo_lots WHERE stock_code = ? ORDER BY purchase_date ASC, id ASC', [stockCode],
+  );
   return rows.map(rowToLot);
 }
 
-export function getRealizedPnl(stockCode?: string, dateFrom?: string, dateTo?: string): RealizedPnlRecord[] {
+export async function getRealizedPnl(
+  db: DbExecutor, stockCode?: string, dateFrom?: string, dateTo?: string,
+): Promise<RealizedPnlRecord[]> {
   let sql = 'SELECT * FROM realized_pnl WHERE 1=1';
   const params: (string | number)[] = [];
   if (stockCode) { sql += ' AND stock_code = ?'; params.push(stockCode); }
@@ -125,7 +160,7 @@ export function getRealizedPnl(stockCode?: string, dateFrom?: string, dateTo?: s
     sell_price: number; gross_profit: number; brokerage_fee: number;
     transaction_tax: number; net_profit: number;
   }
-  const rows = getDb().prepare(sql).all(...params) as unknown as PnlRow[];
+  const rows = await db.all<PnlRow>(sql, params);
   return rows.map(r => ({
     id: r.id, sellTxnId: r.sell_txn_id, lotId: r.lot_id, stockCode: r.stock_code,
     sellDate: r.sell_date, sharesSold: r.shares_sold, costPerShare: r.cost_per_share,
@@ -134,22 +169,21 @@ export function getRealizedPnl(stockCode?: string, dateFrom?: string, dateTo?: s
   }));
 }
 
-export function getYearlyPnl(): Array<{ year: number; realizedPnl: number; dividendIncome: number; totalTxns: number }> {
-  const db = getDb();
-  const pnlRows = db.prepare(`
+export async function getYearlyPnl(
+  db: DbExecutor,
+): Promise<Array<{ year: number; realizedPnl: number; dividendIncome: number; totalTxns: number }>> {
+  const pnlRows = await db.all<{ year: string; total: number }>(`
     SELECT strftime('%Y', sell_date) as year, SUM(net_profit) as total
     FROM realized_pnl GROUP BY year ORDER BY year DESC
-  `).all() as unknown as Array<{ year: string; total: number }>;
-
-  const divRows = db.prepare(`
+  `);
+  const divRows = await db.all<{ year: string; total: number }>(`
     SELECT strftime('%Y', date) as year, SUM(net_amount) as total
     FROM transactions WHERE type = 'DIVIDEND' GROUP BY year
-  `).all() as unknown as Array<{ year: string; total: number }>;
-
-  const txnRows = db.prepare(`
+  `);
+  const txnRows = await db.all<{ year: string; cnt: number }>(`
     SELECT strftime('%Y', date) as year, COUNT(*) as cnt
     FROM transactions WHERE type != 'DIVIDEND' GROUP BY year
-  `).all() as unknown as Array<{ year: string; cnt: number }>;
+  `);
 
   const years = new Set([
     ...pnlRows.map(r => r.year),

@@ -2,29 +2,37 @@ import { ipcMain, dialog, app, BrowserWindow } from 'electron';
 import type { OpenDialogOptions } from 'electron';
 import path from 'path';
 import { IPC } from './channels';
-import { listStocks, addStock, deleteStock, updateStockMeta } from '../database/repositories/stockRepository';
-import { writeExportFile, importFromFile, defaultExportFileName } from '../services/dataPortability';
-import { checkRules } from '../../shared/rules';
-import type { RulePosition, RulesCheckResponse } from '../../shared/rules';
-import { listTransactions, insertTransaction, deleteTransaction } from '../database/repositories/transactionRepository';
-import { processBuy, processSell, undoSell, getRealizedPnl, getYearlyPnl, calcFees } from '../services/fifo';
-import { buildPortfolioSummary } from '../services/portfolioService';
-import { getSetting, setSetting, getDb } from '../database/index';
-import type { PriceService } from '../services/priceService';
-import type { UpdateStockMetaInput, DataExportResult, DataImportResult, Stock } from '../../shared/types';
+import { getAppDb, getDb } from '../database/index';
+import { writeExportFile, importFromFile, defaultExportFileName } from '../services/dataPortability.ts';
+import { listStocks, addStock, deleteStock, updateStockMeta } from '../../server/services/stocks.ts';
+import {
+  listTransactions, addTransaction, updateTransaction, deleteTransaction, calcFeesForInput, importDividends,
+} from '../../server/services/transactions.ts';
+import { getRealizedPnl, getYearlyPnl } from '../../server/services/fifo.ts';
+import { buildPortfolioSummary, buildPortfolioHistory } from '../../server/services/portfolio.ts';
+import { previewDividendSync } from '../../server/services/dividends.ts';
+import { runRulesCheck } from '../../server/services/rules.ts';
+import { getSetting, setSetting } from '../../server/services/settings.ts';
+import { invalidatePriceCache } from '../../server/services/prices.ts';
+import type { PriceService } from '../../server/services/prices.ts';
+import type { RulesCheckResponse } from '../../shared/rules';
+import type { UpdateStockMetaInput, DataExportResult, DataImportResult } from '../../shared/types';
 import type { AddStockInput, AddTransactionInput, TxnFilter, CalcFeesInput, DividendSyncItem, AddRadarInput, InstData, InstTrend, TechData, MarginData, FundamentalData, BacktestResult } from '../../shared/types';
 
+// 業務邏輯在 server/services（與傳輸無關、async Db），這裡只負責 IPC 轉接與桌面專屬的對話框／路徑。
+// 雷達與 AI（第二版）仍直接用同步的 getDb()。
 export function registerHandlers(priceService: PriceService): void {
+  const db = getAppDb();
 
   // --- Stocks ---
-  ipcMain.handle(IPC.STOCKS_LIST, () => listStocks());
+  ipcMain.handle(IPC.STOCKS_LIST, () => listStocks(db));
 
-  ipcMain.handle(IPC.STOCKS_ADD, (_e, input: AddStockInput) => addStock(input));
+  ipcMain.handle(IPC.STOCKS_ADD, (_e, input: AddStockInput) => addStock(db, input));
 
-  ipcMain.handle(IPC.STOCKS_DELETE, (_e, code: string) => deleteStock(code));
+  ipcMain.handle(IPC.STOCKS_DELETE, (_e, code: string) => deleteStock(db, code));
 
   // 分類／產業（白名單驗證在 updateStockMeta 內）
-  ipcMain.handle(IPC.STOCKS_UPDATE_META, (_e, input: UpdateStockMetaInput) => updateStockMeta(input));
+  ipcMain.handle(IPC.STOCKS_UPDATE_META, (_e, input: UpdateStockMetaInput) => updateStockMeta(db, input));
 
   // --- 資料匯出／匯入 ---
   ipcMain.handle(IPC.DATA_EXPORT, async (e): Promise<DataExportResult> => {
@@ -34,7 +42,7 @@ export function registerHandlers(priceService: PriceService): void {
     const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
     if (res.canceled || !res.filePath) return { ok: false, canceled: true };
     try {
-      const counts = writeExportFile(getDb(), res.filePath);
+      const counts = await writeExportFile(db, res.filePath);
       return { ok: true, path: res.filePath, counts };
     } catch (err) {
       return { ok: false, error: (err as Error).message };
@@ -56,7 +64,7 @@ export function registerHandlers(priceService: PriceService): void {
     const filePath = res.filePaths[0];
     try {
       const backupDir = path.join(app.getPath('userData'), 'backups');
-      const out = importFromFile(getDb(), filePath, backupDir);
+      const out = await importFromFile(db, filePath, backupDir);
       return { ok: true, filePath, ...out };
     } catch (err) {
       return { ok: false, error: (err as Error).message, backupPath: (err as { backupPath?: string }).backupPath };
@@ -64,452 +72,58 @@ export function registerHandlers(priceService: PriceService): void {
   });
 
   // --- 規則檢查（唯讀，不產生任何買賣建議） ---
-  ipcMain.handle(IPC.RULES_CHECK, async (): Promise<RulesCheckResponse> => {
-    const summary = await buildPortfolioSummary(priceService);
-    const stockMap = new Map<string, Stock>(listStocks().map(s => [s.code, s]));
-    const positions: RulePosition[] = summary.holdings.map(h => {
-      const st = stockMap.get(h.stockCode);
-      return {
-        code: h.stockCode,
-        name: h.stockName,
-        market: h.market,
-        category: st?.category ?? null,
-        industry: st?.industry ?? null,
-        shares: h.totalShares,
-        // 以「股數 × 現價」的市值計算占比（未扣預估賣出費用）；抓不到股價時交給規則以成本估算
-        marketValue: h.priceIsFallback ? null : h.totalShares * h.currentPrice,
-        costValue: h.totalCost,
-      };
-    });
-    const rawCash = getSetting('rules_holding_cash_twd');
-    const cashNum = rawCash == null || rawCash.trim() === '' ? NaN : Number(rawCash);
-    const cashConfigured = Number.isFinite(cashNum);
-    const result = checkRules(positions, cashConfigured ? cashNum : 0);
-    return { ...result, pricesLastUpdated: summary.pricesLastUpdated, cashConfigured };
-  });
+  ipcMain.handle(IPC.RULES_CHECK, (): Promise<RulesCheckResponse> => runRulesCheck(db, priceService));
 
   // --- Transactions ---
-  ipcMain.handle(IPC.TXN_LIST, (_e, filter: TxnFilter = {}) => listTransactions(filter));
+  ipcMain.handle(IPC.TXN_LIST, (_e, filter: TxnFilter = {}) => listTransactions(db, filter));
 
-  ipcMain.handle(IPC.TXN_ADD, (_e, input: AddTransactionInput) => {
-    const db = getDb();
-    const gross = input.shares * input.pricePerShare;
-    const netAmount = input.type === 'BUY'
-      ? -(gross + input.brokerageFee)
-      : gross - input.brokerageFee - input.transactionTax;
+  ipcMain.handle(IPC.TXN_ADD, (_e, input: AddTransactionInput) => addTransaction(db, input));
 
-    db.exec('BEGIN');
-    try {
-      const txnId = insertTransaction({
-        stockCode: input.stockCode,
-        type: input.type,
-        date: input.date,
-        shares: input.shares,
-        pricePerShare: input.pricePerShare,
-        brokerageFee: input.brokerageFee,
-        transactionTax: input.transactionTax,
-        netAmount,
-        notes: input.notes,
-      });
+  ipcMain.handle(IPC.TXN_UPDATE, (_e, id: number, input: AddTransactionInput) => updateTransaction(db, id, input));
 
-      if (input.type === 'BUY') {
-        processBuy(txnId, input.stockCode, input.date, input.shares, input.pricePerShare, input.brokerageFee);
-      } else if (input.type === 'SELL') {
-        processSell(txnId, input.stockCode, input.date, input.shares, input.pricePerShare, input.brokerageFee, input.transactionTax);
-      }
-      db.exec('COMMIT');
-      return txnId;
-    } catch (e) {
-      db.exec('ROLLBACK');
-      throw e;
-    }
-  });
+  ipcMain.handle(IPC.TXN_DELETE, (_e, id: number) => deleteTransaction(db, id));
 
-  ipcMain.handle(IPC.TXN_UPDATE, (_e, id: number, input: AddTransactionInput) => {
-    const db = getDb();
-    const txn = db.prepare('SELECT * FROM transactions WHERE id = ?').get(id) as unknown as {
-      type: string; stock_code: string; shares: number;
-    } | undefined;
-    if (!txn) throw new Error('找不到交易紀錄');
-
-    const gross = input.shares * input.pricePerShare;
-    const netAmount = input.type === 'BUY'
-      ? -(gross + input.brokerageFee)
-      : gross - input.brokerageFee - input.transactionTax;
-
-    db.exec('BEGIN');
-    try {
-      // Step 1: Undo old FIFO effects
-      if (txn.type === 'BUY') {
-        const lot = db.prepare('SELECT original_shares, remaining_shares FROM fifo_lots WHERE transaction_id = ?')
-          .get(id) as unknown as { original_shares: number; remaining_shares: number } | undefined;
-        if (lot && lot.remaining_shares < lot.original_shares - 0.0001) {
-          throw new Error('此筆買入已部分賣出，請先刪除對應的賣出交易才能修改');
-        }
-        db.prepare('DELETE FROM fifo_lots WHERE transaction_id = ?').run(id);
-      } else if (txn.type === 'SELL') {
-        const records = db.prepare('SELECT lot_id, shares_sold FROM realized_pnl WHERE sell_txn_id = ?')
-          .all(id) as unknown as Array<{ lot_id: number; shares_sold: number }>;
-        for (const r of records) {
-          db.prepare('UPDATE fifo_lots SET remaining_shares = remaining_shares + ? WHERE id = ?')
-            .run(r.shares_sold, r.lot_id);
-        }
-        db.prepare('DELETE FROM realized_pnl WHERE sell_txn_id = ?').run(id);
-      }
-
-      // Step 2: Update the transaction record
-      db.prepare(`
-        UPDATE transactions SET
-          stock_code = ?, type = ?, date = ?, shares = ?, price_per_share = ?,
-          brokerage_fee = ?, transaction_tax = ?, net_amount = ?, notes = ?
-        WHERE id = ?
-      `).run(input.stockCode, input.type, input.date, input.shares, input.pricePerShare,
-             input.brokerageFee, input.transactionTax, netAmount, input.notes ?? null, id);
-
-      // Step 3: Re-apply FIFO effects with new data (inline, no nested BEGIN)
-      if (input.type === 'BUY') {
-        const costPerShare = (input.shares * input.pricePerShare + input.brokerageFee) / input.shares;
-        db.prepare(`
-          INSERT INTO fifo_lots (transaction_id, stock_code, purchase_date, original_shares, remaining_shares, cost_per_share)
-          VALUES (?, ?, ?, ?, ?, ?)
-        `).run(id, input.stockCode, input.date, input.shares, input.shares, costPerShare);
-      } else if (input.type === 'SELL') {
-        const lots = db.prepare(`
-          SELECT * FROM fifo_lots WHERE stock_code = ? AND remaining_shares > 0
-          ORDER BY purchase_date ASC, id ASC
-        `).all(input.stockCode) as unknown as Array<{
-          id: number; remaining_shares: number; cost_per_share: number;
-        }>;
-        let remaining = input.shares;
-        const totalFees = input.brokerageFee + input.transactionTax;
-        for (const lot of lots) {
-          if (remaining <= 0) break;
-          const taken = Math.min(lot.remaining_shares, remaining);
-          const feeProp = taken / input.shares;
-          const grossProfit = (input.pricePerShare - lot.cost_per_share) * taken;
-          db.prepare(`
-            INSERT INTO realized_pnl
-              (sell_txn_id, lot_id, stock_code, sell_date, shares_sold, cost_per_share,
-               sell_price, gross_profit, brokerage_fee, transaction_tax, net_profit)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          `).run(id, lot.id, input.stockCode, input.date, taken, lot.cost_per_share,
-                 input.pricePerShare, grossProfit, input.brokerageFee * feeProp,
-                 input.transactionTax * feeProp, grossProfit - totalFees * feeProp);
-          db.prepare('UPDATE fifo_lots SET remaining_shares = remaining_shares - ? WHERE id = ?')
-            .run(taken, lot.id);
-          remaining -= taken;
-        }
-        if (remaining > 0.0001) throw new Error(`庫存不足：${input.stockCode} 尚缺 ${remaining.toFixed(2)} 股`);
-      }
-
-      db.exec('COMMIT');
-    } catch (e) {
-      db.exec('ROLLBACK');
-      throw e;
-    }
-  });
-
-  ipcMain.handle(IPC.TXN_DELETE, (_e, id: number) => {
-    const db = getDb();
-    const txn = db.prepare('SELECT * FROM transactions WHERE id = ?').get(id) as unknown as {
-      type: string; stock_code: string; shares: number;
-    } | undefined;
-    if (!txn) return;
-
-    db.exec('BEGIN');
-    try {
-      if (txn.type === 'SELL') undoSell(id);
-      if (txn.type === 'BUY') {
-        db.prepare('DELETE FROM fifo_lots WHERE transaction_id = ?').run(id);
-      }
-      deleteTransaction(id);
-      db.exec('COMMIT');
-    } catch (e) {
-      db.exec('ROLLBACK');
-      throw e;
-    }
-  });
-
-  ipcMain.handle(IPC.TXN_CALC_FEES, (_e, input: CalcFeesInput) => {
-    const brokerageRate = Number(getSetting('brokerage_fee_rate') ?? '0.001425');
-    let taxRate = Number(getSetting('transaction_tax_rate') ?? '0.003');
-
-    // ETF 證交稅為 0.1%，一般股票為 0.3%
-    if (input.stockCode) {
-      const db = getDb();
-      const stock = db.prepare('SELECT market FROM stocks WHERE code = ?').get(input.stockCode) as
-        { market: string } | undefined;
-      if (stock?.market === 'ETF') taxRate = 0.001;
-    }
-
-    return calcFees(input.type, input.shares, input.pricePerShare, brokerageRate, taxRate);
-  });
+  ipcMain.handle(IPC.TXN_CALC_FEES, (_e, input: CalcFeesInput) => calcFeesForInput(db, input));
 
   // --- Portfolio ---
-  ipcMain.handle(IPC.PORTFOLIO_SUMMARY, async () => {
-    return buildPortfolioSummary(priceService);
-  });
+  ipcMain.handle(IPC.PORTFOLIO_SUMMARY, () => buildPortfolioSummary(db, priceService));
 
-  ipcMain.handle(IPC.PORTFOLIO_HISTORY, async (_e, days: number = 90) => {
-    const db = getDb();
-
-    // 取得所有買賣交易（用來還原歷史持股數）
-    interface TxnRow { stock_code: string; date: string; type: string; shares: number; }
-    const allTxns = db.prepare(`
-      SELECT stock_code, date, type, shares
-      FROM transactions
-      WHERE type IN ('BUY', 'SELL')
-      ORDER BY date ASC, id ASC
-    `).all() as unknown as TxnRow[];
-
-    if (allTxns.length === 0) return [];
-
-    // 依股票分組，建立 (date, delta) 序列
-    const txnsByStock = new Map<string, Array<{ date: string; delta: number }>>();
-    for (const t of allTxns) {
-      const delta = t.type === 'BUY' ? t.shares : -t.shares;
-      if (!txnsByStock.has(t.stock_code)) txnsByStock.set(t.stock_code, []);
-      txnsByStock.get(t.stock_code)!.push({ date: t.date, delta });
-    }
-
-    const from = new Date();
-    from.setDate(from.getDate() - days);
-    const to = new Date();
-    const fromStr = from.toISOString().slice(0, 10);
-
-    // 取各股歷史收盤價
-    const stockPrices = new Map<string, Map<string, number>>(); // code → date → close
-    await Promise.allSettled(
-      [...txnsByStock.keys()].map(async code => {
-        const history = await priceService.getHistory(code, from, to);
-        if (history.length === 0) return;
-        const m = new Map<string, number>();
-        for (const pt of history) m.set(pt.date, pt.close);
-        stockPrices.set(code, m);
-      })
-    );
-
-    // 彙整所有日期（取聯集）
-    const allDates = new Set<string>();
-    for (const m of stockPrices.values()) for (const d of m.keys()) allDates.add(d);
-    const sortedDates = [...allDates].sort();
-
-    if (sortedDates.length === 0) return [];
-
-    // 逐日計算總市值：
-    //   1. 歷史持股數按交易日期累加（非使用目前庫存）
-    //   2. 缺價格的日期沿用前一天（forward fill）
-    const dateMap = new Map<string, number>();
-
-    for (const [code, txns] of txnsByStock.entries()) {
-      const priceMap = stockPrices.get(code);
-      if (!priceMap) continue;
-
-      // 計算查詢期間開始前已累積的持股數
-      let sharesHeld = 0;
-      let txnIdx = 0;
-      for (; txnIdx < txns.length && txns[txnIdx].date < fromStr; txnIdx++) {
-        sharesHeld += txns[txnIdx].delta;
-      }
-
-      let lastPrice: number | null = null;
-
-      for (const date of sortedDates) {
-        // 套用這一天及之前的交易
-        while (txnIdx < txns.length && txns[txnIdx].date <= date) {
-          sharesHeld += txns[txnIdx].delta;
-          txnIdx++;
-        }
-
-        // forward fill：有價格就更新，沒有就沿用上次
-        const p = priceMap.get(date);
-        if (p !== undefined) lastPrice = p;
-
-        if (sharesHeld > 0 && lastPrice !== null) {
-          dateMap.set(date, (dateMap.get(date) ?? 0) + sharesHeld * lastPrice);
-        }
-      }
-    }
-
-    const sorted = [...dateMap.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([date, value]) => ({ date, value: Math.round(value) }));
-
-    // ── 計算每日成本基準（cost basis）──
-    // 買入時成本增加，賣出時扣除已賣部分的成本
-    interface LotCostRow { purchase_date: string; total_cost: number; }
-    interface SellCostRow { sell_date: string; total_removed: number; }
-
-    const lotCostRows = db.prepare(`
-      SELECT purchase_date, SUM(original_shares * cost_per_share) as total_cost
-      FROM fifo_lots GROUP BY purchase_date ORDER BY purchase_date
-    `).all() as unknown as LotCostRow[];
-
-    const sellCostRows = db.prepare(`
-      SELECT sell_date, SUM(shares_sold * cost_per_share) as total_removed
-      FROM realized_pnl GROUP BY sell_date ORDER BY sell_date
-    `).all() as unknown as SellCostRow[];
-
-    // 建立 date → 累計成本 快速查詢陣列（已排序）
-    let runningLotCost = 0;
-    const lotCumulative: Array<{ date: string; cost: number }> = [];
-    for (const r of lotCostRows) {
-      runningLotCost += r.total_cost;
-      lotCumulative.push({ date: r.purchase_date, cost: runningLotCost });
-    }
-    let runningSellCost = 0;
-    const sellCumulative: Array<{ date: string; cost: number }> = [];
-    for (const r of sellCostRows) {
-      runningSellCost += r.total_removed;
-      sellCumulative.push({ date: r.sell_date, cost: runningSellCost });
-    }
-
-    // 二分搜尋取「≤ date 的最後一個累計值」
-    function cumAt(arr: Array<{ date: string; cost: number }>, date: string): number {
-      let lo = 0, hi = arr.length - 1, result = 0;
-      while (lo <= hi) {
-        const mid = (lo + hi) >> 1;
-        if (arr[mid].date <= date) { result = arr[mid].cost; lo = mid + 1; }
-        else hi = mid - 1;
-      }
-      return result;
-    }
-
-    // ── 當日交易現金流（用來把買賣行為從 dailyChange 剝離出來）──
-    // 原本 dailyChange = value_today − value_yesterday，但這會把買賣行為污染進去：
-    //   買 100 股 @ $100 → value 升 $10k，但這不是「賺到」
-    //   賣 50 股 @ $200 → value 降 $10k，但這不是「虧到」
-    // 真正想看的「純市場 P&L」= (value_today − value_yesterday) − (買進金額 − 賣出金額)
-    interface TxCashRow { date: string; type: 'BUY' | 'SELL'; gross: number; }
-    const txCashRows = db.prepare(`
-      SELECT date, type, SUM(shares * price_per_share) as gross
-      FROM transactions
-      WHERE type IN ('BUY', 'SELL')
-      GROUP BY date, type
-    `).all() as unknown as TxCashRow[];
-
-    // date → net inflow（買 - 賣，正值=當日新增資金到組合）
-    const netInflowByDate = new Map<string, number>();
-    for (const r of txCashRows) {
-      const delta = r.type === 'BUY' ? r.gross : -r.gross;
-      netInflowByDate.set(r.date, (netInflowByDate.get(r.date) ?? 0) + delta);
-    }
-
-    return sorted.map((d, i) => {
-      const rawDelta = i > 0 ? d.value - sorted[i - 1].value : 0;
-      const netInflow = netInflowByDate.get(d.date) ?? 0;
-      return {
-        date: d.date,
-        value: d.value,
-        cost: Math.round(cumAt(lotCumulative, d.date) - cumAt(sellCumulative, d.date)),
-        // 純市場 P&L：扣除當日買賣金額影響
-        dailyChange: Math.round(rawDelta - netInflow),
-      };
-    });
-  });
+  ipcMain.handle(IPC.PORTFOLIO_HISTORY, (_e, days: number = 90) => buildPortfolioHistory(db, priceService, days));
 
   ipcMain.handle(IPC.REALIZED_PNL, (_e, { stockCode, dateFrom, dateTo }: {
     stockCode?: string; dateFrom?: string; dateTo?: string;
-  } = {}) => {
-    return getRealizedPnl(stockCode, dateFrom, dateTo);
-  });
+  } = {}) => getRealizedPnl(db, stockCode, dateFrom, dateTo));
 
-  ipcMain.handle(IPC.YEARLY_PNL, () => getYearlyPnl());
+  ipcMain.handle(IPC.YEARLY_PNL, () => getYearlyPnl(db));
 
   // --- Prices ---
-  ipcMain.handle(IPC.PRICE_INVALIDATE, () => {
+  ipcMain.handle(IPC.PRICE_INVALIDATE, async () => {
     // 清空價格快取，下次查詢時強制重新抓取
-    getDb().exec('DELETE FROM price_cache');
+    await invalidatePriceCache(db);
     return { ok: true };
   });
 
-  ipcMain.handle(IPC.PRICE_GET, async (_e, code: string) => {
-    return priceService.getPrice(code);
-  });
+  ipcMain.handle(IPC.PRICE_GET, (_e, code: string) => priceService.getPrice(code));
 
   ipcMain.handle(IPC.PRICE_GET_BATCH, async (_e, codes: string[]) => {
     const map = await priceService.getPrices(codes);
     return Object.fromEntries(map);
   });
 
-  ipcMain.handle(IPC.PRICE_HISTORY, async (_e, { stockCode, from, to }: {
+  ipcMain.handle(IPC.PRICE_HISTORY, (_e, { stockCode, from, to }: {
     stockCode: string; from: string; to: string;
-  }) => {
-    return priceService.getHistory(stockCode, new Date(from), new Date(to));
-  });
+  }) => priceService.getHistory(stockCode, new Date(from), new Date(to)));
 
-  ipcMain.handle(IPC.PRICE_MARKET_CTX, async () => {
-    return priceService.getMarketContext();
-  });
+  ipcMain.handle(IPC.PRICE_MARKET_CTX, () => priceService.getMarketContext());
 
   // --- Settings ---
-  ipcMain.handle(IPC.SETTINGS_GET, (_e, key: string) => getSetting(key));
-  ipcMain.handle(IPC.SETTINGS_SET, (_e, key: string, value: string) => setSetting(key, value));
+  ipcMain.handle(IPC.SETTINGS_GET, (_e, key: string) => getSetting(db, key));
+  ipcMain.handle(IPC.SETTINGS_SET, (_e, key: string, value: string) => setSetting(db, key, value));
 
   // --- Dividend auto-sync ---
-  ipcMain.handle(IPC.DIVIDEND_SYNC, async () => {
-    const db = getDb();
+  ipcMain.handle(IPC.DIVIDEND_SYNC, () => previewDividendSync(db, priceService));
 
-    // 取得所有有買賣紀錄的股票及其名稱
-    interface StockCodeRow { stock_code: string; }
-    interface StockNameRow { code: string; name: string; }
-    const traded = db.prepare(`
-      SELECT DISTINCT stock_code FROM transactions WHERE type IN ('BUY','SELL')
-    `).all() as unknown as StockCodeRow[];
-
-    if (traded.length === 0) return [];
-
-    // 最早交易日（作為查詢起始）
-    interface EarliestRow { earliest: string; }
-    const earliest = (db.prepare(`
-      SELECT MIN(date) as earliest FROM transactions WHERE type IN ('BUY','SELL')
-    `).get() as unknown as EarliestRow).earliest;
-
-    const from = new Date(earliest);
-    const to = new Date();
-
-    const stockNames = db.prepare(
-      `SELECT code, name FROM stocks WHERE code IN (${traded.map(() => '?').join(',')})`
-    ).all(...traded.map(r => r.stock_code)) as unknown as StockNameRow[];
-    const nameMap = new Map(stockNames.map(s => [s.code, s.name]));
-
-    const pending: DividendSyncItem[] = [];
-
-    for (const { stock_code } of traded) {
-      const rawDivs = await priceService.getDividends(stock_code, from, to);
-      if (rawDivs.length === 0) continue;
-
-      for (const div of rawDivs) {
-        // 跳過已記錄的（同股票 + 同日期的 DIVIDEND 交易）
-        const existing = db.prepare(
-          `SELECT id FROM transactions WHERE stock_code = ? AND type = 'DIVIDEND' AND date = ?`
-        ).get(stock_code, div.date);
-        if (existing) continue;
-
-        // 計算該日期的累積持股數
-        interface SharesRow { total: number; }
-        const { total: sharesHeld } = db.prepare(`
-          SELECT COALESCE(SUM(CASE WHEN type='BUY' THEN shares ELSE -shares END), 0) as total
-          FROM transactions
-          WHERE stock_code = ? AND type IN ('BUY','SELL') AND date <= ?
-        `).get(stock_code, div.date) as unknown as SharesRow;
-
-        if (sharesHeld <= 0) continue;
-
-        pending.push({
-          stockCode: stock_code,
-          stockName: nameMap.get(stock_code) ?? stock_code,
-          date: div.date,
-          perShare: div.perShare,
-          sharesHeld,
-          total: Math.round(div.perShare * sharesHeld * 100) / 100,
-        });
-      }
-    }
-
-    // 依日期排序
-    return pending.sort((a, b) => a.date.localeCompare(b.date));
-  });
+  ipcMain.handle(IPC.DIVIDEND_IMPORT, (_e, items: DividendSyncItem[]) => importDividends(db, items));
 
   // --- Radar ---
   ipcMain.handle(IPC.RADAR_LIST, () => {
@@ -963,33 +577,26 @@ export function registerHandlers(priceService: PriceService): void {
   });
 
   // ── AI 過往建議：寫入 + 查詢最近 N 天 ──
-  ipcMain.handle(IPC.AI_REC_SAVE, (_e, recs: Array<{
+  ipcMain.handle(IPC.AI_REC_SAVE, async (_e, recs: Array<{
     stockCode: string; mode: string; provider: string;
     buyAt?: number; stopLoss?: number; targetShares?: number;
     confidence?: number; note?: string; priceAtRec?: number;
   }>) => {
     if (!Array.isArray(recs) || recs.length === 0) return { saved: 0 };
-    const db = getDb();
-    const insert = db.prepare(`
-      INSERT INTO ai_recommendations
-        (stock_code, mode, provider, buy_at, stop_loss, target_shares, confidence, note, price_at_rec)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    db.exec('BEGIN');
-    try {
+    return getAppDb().transaction(async tx => {
       for (const r of recs) {
-        insert.run(
+        await tx.run(`
+          INSERT INTO ai_recommendations
+            (stock_code, mode, provider, buy_at, stop_loss, target_shares, confidence, note, price_at_rec)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [
           r.stockCode, r.mode, r.provider,
           r.buyAt ?? null, r.stopLoss ?? null, r.targetShares ?? null,
           r.confidence ?? null, r.note ?? null, r.priceAtRec ?? null,
-        );
+        ]);
       }
-      db.exec('COMMIT');
       return { saved: recs.length };
-    } catch (e) {
-      db.exec('ROLLBACK');
-      throw e;
-    }
+    });
   });
 
   ipcMain.handle(IPC.AI_REC_RECENT, (_e, days: number = 7) => {
@@ -1366,30 +973,5 @@ export function registerHandlers(priceService: PriceService): void {
       } catch { /* skip silently — yahoo may rate-limit */ }
     }));
     return out;
-  });
-
-  ipcMain.handle(IPC.DIVIDEND_IMPORT, (_e, items: DividendSyncItem[]) => {
-    const db = getDb();
-    db.exec('BEGIN');
-    try {
-      for (const item of items) {
-        insertTransaction({
-          stockCode: item.stockCode,
-          type: 'DIVIDEND',
-          date: item.date,
-          shares: item.sharesHeld,
-          pricePerShare: item.perShare,
-          brokerageFee: 0,
-          transactionTax: 0,
-          netAmount: item.total,
-          notes: `自動同步`,
-        });
-      }
-      db.exec('COMMIT');
-      return { imported: items.length };
-    } catch (e) {
-      db.exec('ROLLBACK');
-      throw e;
-    }
   });
 }

@@ -5,17 +5,21 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { SCHEMA_SQL } from '../electron/database/schema.ts';
+import { SCHEMA_SQL } from '../server/db/schema.ts';
 import {
-  writeExportFile, importFromFile, importTables, parseExportJson, readImportSource, listUserTables,
+  writeExportFile, importFromFile, importTables, parseExportJson, readImportSource,
   defaultExportFileName,
 } from '../electron/services/dataPortability.ts';
+import { createSqliteDb } from '../server/db/sqliteAdapter.ts';
+
+/** 用 async Db adapter 包住同一條同步連線（測試仍用 DatabaseSync 塞假資料、驗證結果） */
+const A = (db: DatabaseSync) => createSqliteDb(db);
 
 const baseTmp = process.env.TEST_TMPDIR ?? os.tmpdir();
 const dir = fs.mkdtempSync(path.join(baseTmp, 'stock-tracker-portability-'));
 let passed = 0;
-function test(name: string, fn: () => void) {
-  fn();
+async function test(name: string, fn: () => void | Promise<void>) {
+  await fn();
   passed++;
   console.log(`ok - ${name}`);
 }
@@ -48,7 +52,8 @@ function seedFake(db: DatabaseSync) {
 
 function counts(db: DatabaseSync): Record<string, number> {
   const out: Record<string, number> = {};
-  for (const t of listUserTables(db)) {
+  const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'").all() as { name: string }[]).map(r => r.name);
+  for (const t of tables) {
     out[t] = Number((db.prepare(`SELECT COUNT(*) AS n FROM "${t}"`).get() as { n: number }).n);
   }
   return out;
@@ -68,9 +73,9 @@ try {
   const backupDir = path.join(dir, 'backups');
   const exportPath = path.join(dir, defaultExportFileName());
 
-  test('export writes formatted JSON with all user tables', () => {
+  await test('export writes formatted JSON with all user tables', async () => {
     assert.match(path.basename(exportPath), /^stock-tracker-export-\d{8}-\d{4}\.json$/);
-    const c = writeExportFile(src, exportPath);
+    const c = await writeExportFile(A(src), exportPath);
     const text = fs.readFileSync(exportPath, 'utf8');
     assert.ok(text.startsWith('{\n  "app": "stock-tracker"'), 'pretty-printed with 2 spaces');
     const data = JSON.parse(text);
@@ -82,11 +87,11 @@ try {
     assert.equal(data.tables.stocks.length, 2);
   });
 
-  test('roundtrip import into a second fresh DB (replace all)', () => {
+  await test('roundtrip import into a second fresh DB (replace all)', async () => {
     const dst = freshDb(path.join(dir, 'dest.db'));
     dst.prepare("INSERT INTO stocks(code, name, market) VALUES ('9999','測試舊股Z','TWSE')").run();
     dst.prepare("INSERT OR REPLACE INTO settings(key, value) VALUES ('migration_only_in_dest','keep')").run();
-    const res = importFromFile(dst, exportPath, backupDir);
+    const res = await importFromFile(A(dst), exportPath, backupDir);
     assert.equal(res.source, 'json');
     assert.ok(fs.existsSync(res.backupPath), 'backup created');
     assert.match(path.basename(res.backupPath), /^stock-tracker-before-import-\d{8}-\d{6}(-\d+)?\.db$/);
@@ -119,7 +124,7 @@ try {
     dst.close();
   });
 
-  test('import an older export missing the new stocks columns', () => {
+  await test('import an older export missing the new stocks columns', async () => {
     const data = JSON.parse(fs.readFileSync(exportPath, 'utf8'));
     for (const s of data.tables.stocks) { delete s.category; delete s.industry; }
     data.tables.stocks[0].legacy_col = 'old';
@@ -127,7 +132,7 @@ try {
     const oldPath = path.join(dir, 'old-export.json');
     fs.writeFileSync(oldPath, JSON.stringify(data));
     const dst = freshDb(path.join(dir, 'dest-old.db'));
-    const res = importFromFile(dst, oldPath, backupDir);
+    const res = await importFromFile(A(dst), oldPath, backupDir);
     assert.equal(res.imported.stocks, 2);
     assert.deepEqual(res.skipped, ['some_removed_table']);
     assert.ok(res.warnings.some(w => w.includes('legacy_col')));
@@ -139,65 +144,65 @@ try {
     dst.close();
   });
 
-  test('import directly from a .db file (read-only)', () => {
+  await test('import directly from a .db file (read-only)', async () => {
     src.close();
     const dst = freshDb(path.join(dir, 'dest-from-db.db'));
-    const res = importFromFile(dst, srcPath, backupDir);
+    const res = await importFromFile(A(dst), srcPath, backupDir);
     assert.equal(res.source, 'db');
     const dc = counts(dst);
     for (const t of Object.keys(srcCounts)) if (t !== 'settings') assert.equal(dc[t], srcCounts[t], t);
     dst.close();
   });
 
-  test('ledger tables must come together; otherwise abort and leave data untouched', () => {
-    const { tables } = readImportSource(exportPath);
+  await test('ledger tables must come together; otherwise abort and leave data untouched', async () => {
+    const { tables } = await readImportSource(exportPath);
     const partial = { stocks: tables.stocks, transactions: tables.transactions };
     const dst = freshDb(path.join(dir, 'dest-partial.db'));
     dst.prepare("INSERT INTO stocks(code, name, market) VALUES ('9999','測試舊股Z','TWSE')").run();
-    assert.throws(() => importTables(dst, partial), /fifo_lots/);
+    await assert.rejects(() => importTables(A(dst), partial), /fifo_lots/);
     assert.deepEqual(rows(dst, 'SELECT code FROM stocks'), [{ code: '9999' }]);
     dst.close();
   });
 
-  test('error mid-import rolls back', () => {
-    const { tables } = readImportSource(exportPath);
+  await test('error mid-import rolls back', async () => {
+    const { tables } = await readImportSource(exportPath);
     const bad = { ...tables, stocks: [...tables.stocks, tables.stocks[0]] }; // 重複主鍵
     const dst = freshDb(path.join(dir, 'dest-rollback.db'));
     dst.prepare("INSERT INTO stocks(code, name, market) VALUES ('9999','測試舊股Z','TWSE')").run();
-    assert.throws(() => importTables(dst, bad), /已還原/);
+    await assert.rejects(() => importTables(A(dst), bad), /已還原/);
     assert.deepEqual(rows(dst, 'SELECT code FROM stocks'), [{ code: '9999' }]);
     assert.equal(Number((dst.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number }).foreign_keys), 1);
     dst.close();
   });
 
-  test('foreign key violations are reported as warnings', () => {
-    const { tables } = readImportSource(exportPath);
+  await test('foreign key violations are reported as warnings', async () => {
+    const { tables } = await readImportSource(exportPath);
     const noB = { ...tables, stocks: tables.stocks.filter(s => s.code !== '9902') };
     const dst = freshDb(path.join(dir, 'dest-fk.db'));
-    const res = importTables(dst, noB);
+    const res = await importTables(A(dst), noB);
     assert.ok(res.warnings.some(w => w.includes('transactions → stocks')), res.warnings.join('\n'));
     dst.close();
   });
 
-  test('missing data-migration flags in source produce a warning', () => {
-    const { tables } = readImportSource(exportPath);
+  await test('missing data-migration flags in source produce a warning', async () => {
+    const { tables } = await readImportSource(exportPath);
     const noFlags = { ...tables, settings: tables.settings.filter(s => !String(s.key).startsWith('migration_')) };
     const dst = freshDb(path.join(dir, 'dest-flags.db'));
-    const res = importTables(dst, noFlags);
+    const res = await importTables(A(dst), noFlags);
     assert.ok(res.warnings.some(w => w.includes('migration_v2_buy_net')));
     assert.equal(setting(dst, 'migration_v2_buy_net'), 'done');
     dst.close();
   });
 
-  test('validation rejects wrong files', () => {
+  await test('validation rejects wrong files', async () => {
     assert.throws(() => parseExportJson('not json'), /JSON/);
     assert.throws(() => parseExportJson(JSON.stringify({ app: 'other', formatVersion: 1, tables: {} })), /app/);
     assert.throws(() => parseExportJson(JSON.stringify({ app: 'stock-tracker', formatVersion: 99, tables: {} })), /版本/);
     assert.throws(() => parseExportJson(JSON.stringify({ app: 'stock-tracker', formatVersion: 1, tables: { stocks: {} } })), /陣列/);
     const other = path.join(dir, 'other.db');
     const o = new DatabaseSync(other); o.exec('CREATE TABLE foo(x)'); o.close();
-    assert.throws(() => readImportSource(other), /stock-tracker/);
-    assert.throws(() => readImportSource(path.join(dir, 'x.txt')), /不支援/);
+    await assert.rejects(() => readImportSource(other), /stock-tracker/);
+    await assert.rejects(() => readImportSource(path.join(dir, 'x.txt')), /不支援/);
   });
 
   console.log(`\n${passed} tests passed`);

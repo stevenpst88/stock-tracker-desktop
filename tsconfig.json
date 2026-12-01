@@ -7,6 +7,8 @@
     "strict": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
     "ignoreDeprecations": "6.0",
     "baseUrl": ".",
     "paths": {
@@ -14,5 +16,5 @@
       "shared/*": ["shared/*"]
     }
   },
-  "include": ["src", "shared", "electron"]
+  "include": ["src", "shared", "electron", "server"]
 }
