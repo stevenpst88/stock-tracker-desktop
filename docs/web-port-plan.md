@@ -162,6 +162,7 @@
   - K 線：加權／那斯達克切換，K 棒＋MA5/20/60＋成交量（日 K 多抓 100 天暖身，讓 MA60 從畫面第一天就有值）。
 - 程式：`shared/market.ts`（代號設定、`sma`、`normalizeOverlay`）、`YahooFinanceProvider.fetchTickerQuote/fetchTickerBars`（日期用交易所 gmtoffset 換算當地日）、`server/services/market.ts`（記憶體快取：報價 60 秒、日 K 15 分鐘，不寫 DB）、`/api/market/board`、`/api/market/history?key=&range=`（需登入）、IPC `market:board`／`market:history`。
 - Yahoo 注意：^TWII 當天那根成交量為 0（盤後才補），畫面照樣顯示。
+- 2026-12-02 補：疊加圖滑鼠提示同時顯示 % 與實際數字（`alignCloses` 對齊實際收盤）；行情頁新增「美元／台幣匯率（1 美元兌台幣）」走勢圖，Y 軸為匯率金額，附最新／區間變化／最高／最低。
 - 測試：`scripts/test-market.mts`（6）、web-api 套件加行情路由（原始碼／打包版各 26）。
 
 ## 回測用：把雲端資料拉到本機（2026-12-01）

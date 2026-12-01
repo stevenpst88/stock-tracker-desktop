@@ -1,7 +1,7 @@
 // 執行：node --experimental-strip-types --no-warnings scripts/test-market.mts （Node 22）
 // 行情的純計算（均線、疊加正規化）與 MarketService 快取；不連網路。
 import assert from 'node:assert/strict';
-import { normalizeOverlay, rangeStart, sma } from '../shared/market.ts';
+import { alignCloses, normalizeOverlay, rangeStart, sma } from '../shared/market.ts';
 import type { MarketBar } from '../shared/market.ts';
 import { MarketService, MA_WARMUP_DAYS } from '../server/services/market.ts';
 import type { IMarketDataProvider } from '../server/providers/IPriceProvider.ts';
@@ -41,6 +41,18 @@ await test('normalizeOverlay：休市日沿用前一筆、序列開始前留空�
     { date: '2026-11-04', taiex: 0, nasdaq: 0 },
     { date: '2026-11-05', taiex: 2, nasdaq: 0 },
     { date: '2026-11-06', taiex: 2, nasdaq: 10 },
+  ]);
+});
+
+await test('alignCloses：實際收盤價對齊、休市日沿用前一筆', () => {
+  const rows = alignCloses({
+    usdTwd: [{ date: '2026-11-03', close: 32.5 }, { date: '2026-11-05', close: 32.9 }],
+    nasdaq: [{ date: '2026-11-04', close: 24000 }],
+  });
+  assert.deepEqual(rows, [
+    { date: '2026-11-03', usdTwd: 32.5 },
+    { date: '2026-11-04', usdTwd: 32.5, nasdaq: 24000 },
+    { date: '2026-11-05', usdTwd: 32.9, nasdaq: 24000 },
   ]);
 });
 
