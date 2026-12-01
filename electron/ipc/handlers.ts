@@ -1,11 +1,17 @@
-import { ipcMain } from 'electron';
+import { ipcMain, dialog, app, BrowserWindow } from 'electron';
+import type { OpenDialogOptions } from 'electron';
+import path from 'path';
 import { IPC } from './channels';
-import { listStocks, addStock, deleteStock } from '../database/repositories/stockRepository';
+import { listStocks, addStock, deleteStock, updateStockMeta } from '../database/repositories/stockRepository';
+import { writeExportFile, importFromFile, defaultExportFileName } from '../services/dataPortability';
+import { checkRules } from '../../shared/rules';
+import type { RulePosition, RulesCheckResponse } from '../../shared/rules';
 import { listTransactions, insertTransaction, deleteTransaction } from '../database/repositories/transactionRepository';
 import { processBuy, processSell, undoSell, getRealizedPnl, getYearlyPnl, calcFees } from '../services/fifo';
 import { buildPortfolioSummary } from '../services/portfolioService';
 import { getSetting, setSetting, getDb } from '../database/index';
 import type { PriceService } from '../services/priceService';
+import type { UpdateStockMetaInput, DataExportResult, DataImportResult, Stock } from '../../shared/types';
 import type { AddStockInput, AddTransactionInput, TxnFilter, CalcFeesInput, DividendSyncItem, AddRadarInput, InstData, InstTrend, TechData, MarginData, FundamentalData, BacktestResult } from '../../shared/types';
 
 export function registerHandlers(priceService: PriceService): void {
@@ -16,6 +22,71 @@ export function registerHandlers(priceService: PriceService): void {
   ipcMain.handle(IPC.STOCKS_ADD, (_e, input: AddStockInput) => addStock(input));
 
   ipcMain.handle(IPC.STOCKS_DELETE, (_e, code: string) => deleteStock(code));
+
+  // 分類／產業（白名單驗證在 updateStockMeta 內）
+  ipcMain.handle(IPC.STOCKS_UPDATE_META, (_e, input: UpdateStockMetaInput) => updateStockMeta(input));
+
+  // --- 資料匯出／匯入 ---
+  ipcMain.handle(IPC.DATA_EXPORT, async (e): Promise<DataExportResult> => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const defaultPath = path.join(app.getPath('documents'), defaultExportFileName());
+    const opts = { title: '匯出全部資料', defaultPath, filters: [{ name: 'JSON', extensions: ['json'] }] };
+    const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
+    if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+    try {
+      const counts = writeExportFile(getDb(), res.filePath);
+      return { ok: true, path: res.filePath, counts };
+    } catch (err) {
+      return { ok: false, error: (err as Error).message };
+    }
+  });
+
+  ipcMain.handle(IPC.DATA_IMPORT, async (e): Promise<DataImportResult> => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const opts: OpenDialogOptions = {
+      title: '選擇要匯入的檔案（JSON 匯出檔或 stock-tracker.db）',
+      defaultPath: app.getPath('documents'),
+      properties: ['openFile'],
+      filters: [
+        { name: 'Stock Tracker 匯出檔或資料庫', extensions: ['json', 'db'] },
+      ],
+    };
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+    if (res.canceled || res.filePaths.length === 0) return { ok: false, canceled: true };
+    const filePath = res.filePaths[0];
+    try {
+      const backupDir = path.join(app.getPath('userData'), 'backups');
+      const out = importFromFile(getDb(), filePath, backupDir);
+      return { ok: true, filePath, ...out };
+    } catch (err) {
+      return { ok: false, error: (err as Error).message, backupPath: (err as { backupPath?: string }).backupPath };
+    }
+  });
+
+  // --- 規則檢查（唯讀，不產生任何買賣建議） ---
+  ipcMain.handle(IPC.RULES_CHECK, async (): Promise<RulesCheckResponse> => {
+    const summary = await buildPortfolioSummary(priceService);
+    const stockMap = new Map<string, Stock>(listStocks().map(s => [s.code, s]));
+    const positions: RulePosition[] = summary.holdings.map(h => {
+      const st = stockMap.get(h.stockCode);
+      return {
+        code: h.stockCode,
+        name: h.stockName,
+        market: h.market,
+        category: st?.category ?? null,
+        industry: st?.industry ?? null,
+        shares: h.totalShares,
+        // 以「股數 × 現價」的市值計算占比（未扣預估賣出費用）；抓不到股價時交給規則以成本估算
+        marketValue: h.priceIsFallback ? null : h.totalShares * h.currentPrice,
+        costValue: h.totalCost,
+      };
+    });
+    const rawCash = getSetting('rules_holding_cash_twd');
+    const cashNum = rawCash == null || rawCash.trim() === '' ? NaN : Number(rawCash);
+    const cashConfigured = Number.isFinite(cashNum);
+    const result = checkRules(positions, cashConfigured ? cashNum : 0);
+    return { ...result, pricesLastUpdated: summary.pricesLastUpdated, cashConfigured };
+  });
 
   // --- Transactions ---
   ipcMain.handle(IPC.TXN_LIST, (_e, filter: TxnFilter = {}) => listTransactions(filter));

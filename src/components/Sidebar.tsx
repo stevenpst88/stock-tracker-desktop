@@ -7,6 +7,8 @@ const links = [
   { to: '/transactions',label: '交易紀錄', icon: '≡' },
   { to: '/analysis',    label: '分析',     icon: '◉' },
   { to: '/radar',       label: '雷達',     icon: '⊕' },
+  { to: '/rules',       label: '規則檢查', icon: '☑' },
+  { to: '/settings',    label: '設定',     icon: '⚙' },
 ];
 
 export default function Sidebar() {

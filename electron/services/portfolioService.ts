@@ -56,7 +56,8 @@ export async function buildPortfolioSummary(priceService: PriceService): Promise
     const stock = stockMap.get(agg.stock_code);
     const quote = priceMap.get(agg.stock_code);
     // price=0 代表抓取失敗（非交易時段或 API 問題），改用成本價避免顯示 -100%
-    const currentPrice = (quote && quote.price > 0) ? quote.price : avgCostPerShare;
+    const priceIsFallback = !(quote && quote.price > 0);
+    const currentPrice = priceIsFallback ? avgCostPerShare : quote!.price;
     const currentValueGross = totalShares * currentPrice;
     // 淨現值 = 扣除預估賣出手續費＋證交稅（與券商 App「預估損益」一致）
     // ETF 證交稅 0.1%；一般股票 0.3%
@@ -83,6 +84,7 @@ export async function buildPortfolioSummary(priceService: PriceService): Promise
       dayChange,
       dayChangePct: quote?.changePct ?? 0,
       lots: activeLot,
+      priceIsFallback,
     });
   }
 

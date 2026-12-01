@@ -10,3 +10,12 @@ dist/
 *.sqlite
 *.sqlite3
 .claude/settings.local.json
+
+# SQLite sidecar files / data exports / backups / test fixtures
+*.db-wal
+*.db-shm
+*.db-journal
+stock-tracker-export*.json
+exports/
+backups/
+test-data/

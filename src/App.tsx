@@ -5,6 +5,8 @@ import Holdings from './screens/Holdings';
 import Transactions from './screens/Transactions';
 import Analysis from './screens/Analysis';
 import Radar from './screens/Radar';
+import Rules from './screens/Rules';
+import Settings from './screens/Settings';
 
 export default function App() {
   return (
@@ -34,6 +36,8 @@ export default function App() {
               <Route path="/transactions" element={<Transactions />} />
               <Route path="/analysis" element={<Analysis />} />
               <Route path="/radar" element={<Radar />} />
+              <Route path="/rules" element={<Rules />} />
+              <Route path="/settings" element={<Settings />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </main>

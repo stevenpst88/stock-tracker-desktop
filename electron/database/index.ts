@@ -54,6 +54,18 @@ export function initDatabase(): DatabaseSync {
     console.log('[DB] Migration v4: target_shares 張 → 股 (×1000)');
   }
 
+  // Migration v5: stocks 新增 category（標的分類）與 industry（產業）欄位
+  // 新 DB 由 schema.ts 直接建立欄位；舊 DB 用 table_info 檢查後 ALTER，可重複執行
+  const m5 = db.prepare('SELECT value FROM settings WHERE key = ?').get('migration_v5_stock_category_industry') as { value: string } | undefined;
+  if (!m5) {
+    const cols = db.prepare('PRAGMA table_info(stocks)').all() as unknown as { name: string }[];
+    const names = new Set(cols.map(c => c.name));
+    if (!names.has('category')) db.exec('ALTER TABLE stocks ADD COLUMN category TEXT');
+    if (!names.has('industry')) db.exec('ALTER TABLE stocks ADD COLUMN industry TEXT');
+    db.prepare('INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)').run('migration_v5_stock_category_industry', 'done');
+    console.log('[DB] Migration v5: stocks.category / stocks.industry added');
+  }
+
   return db;
 }
 

@@ -4,7 +4,9 @@ CREATE TABLE IF NOT EXISTS stocks (
   name        TEXT    NOT NULL,
   market      TEXT    NOT NULL CHECK (market IN ('TWSE','OTC','ETF')),
   currency    TEXT    NOT NULL DEFAULT 'TWD',
-  created_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+  created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
+  category    TEXT,   -- 'core_etf' | 'holding' | 'experiment' | NULL（未分類），由 handler 驗證
+  industry    TEXT    -- 產業（手動填寫）
 );
 
 CREATE TABLE IF NOT EXISTS transactions (
