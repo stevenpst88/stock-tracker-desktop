@@ -4,7 +4,7 @@ import { isWeb } from '../api';
 import { useEffect, useState } from 'react';
 import { webAuth } from '../api/httpClient';
 
-const links = [
+export const NAV_LINKS = [
   { to: '/',             label: '總覽',     icon: '◈' },
   { to: '/holdings',    label: '持倉',     icon: '⊞' },
   { to: '/market',      label: '行情',     icon: '↗' },
@@ -22,9 +22,9 @@ export default function Sidebar() {
     if (isWeb) webAuth.me().then(m => setUser(m.user)).catch(() => {});
   }, []);
   return (
-    <aside className="w-52 flex flex-col bg-slate-900 border-r border-slate-800 shrink-0">
+    <aside className="hidden md:flex w-52 flex-col bg-slate-900 border-r border-slate-800 shrink-0">
       <nav className="flex-1 px-2 py-2 space-y-1">
-        {links.map(l => (
+        {NAV_LINKS.map(l => (
           <NavLink
             key={l.to}
             to={l.to}

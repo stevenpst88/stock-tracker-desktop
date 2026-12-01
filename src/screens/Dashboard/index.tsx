@@ -30,7 +30,7 @@ export default function Dashboard() {
   return (
     <PageShell>
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <h1 className="text-xl font-bold text-slate-100">資產總覽</h1>
         <div className="flex items-center gap-3">
           <span className="text-xs text-slate-500">股價更新：{updatedTime}</span>
@@ -152,7 +152,7 @@ export default function Dashboard() {
 }
 
 function PageShell({ children }: { children: React.ReactNode }) {
-  return <div className="p-6"><MarketStrip />{children}</div>;
+  return <div className="p-4 md:p-6"><MarketStrip />{children}</div>;
 }
 
 function SummaryCard({ label, value, suffix = '', showSign = false, colorize = false }: {

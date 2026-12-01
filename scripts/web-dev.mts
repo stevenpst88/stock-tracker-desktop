@@ -80,6 +80,7 @@ if (preview) {
   const types: Record<string, string> = {
     '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
     '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json',
+    '.webmanifest': 'application/manifest+json',
   };
   frontend = (req, res) => {
     const p = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);

@@ -44,7 +44,7 @@ export default function Rules() {
   useEffect(() => { load(); }, [load]);
 
   return (
-    <div className="p-6 space-y-6 max-w-5xl">
+    <div className="p-4 md:p-6 space-y-6 max-w-5xl">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-slate-100">規則檢查</h1>
@@ -214,7 +214,8 @@ function DetailTable({ title, rows, emptyText, kind, showCodes }: {
       {rows.length === 0 ? (
         <p className="px-4 pb-4 text-xs text-slate-500">{emptyText}</p>
       ) : (
-        <table className="w-full text-sm">
+        <div className="overflow-x-auto">
+        <table className="w-full text-sm whitespace-nowrap">
           <thead>
             <tr className="text-xs text-slate-500 border-b border-slate-800">
               <th className="px-4 py-2 text-left">項目</th>
@@ -246,6 +247,7 @@ function DetailTable({ title, rows, emptyText, kind, showCodes }: {
             ))}
           </tbody>
         </table>
+        </div>
       )}
     </div>
   );

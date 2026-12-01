@@ -187,3 +187,9 @@
 - 「重算現有交易手續費」：預覽會變動的交易與合計差額 → 確認 → 先備份（網頁：DB 內備份可下載；桌面：VACUUM INTO 到 userData/backups）→ 更新手續費並 `rebuildLedger` 依日期重建全部 FIFO 批次與已實現損益（避開「已部分賣出的買入不能改」的限制）。只重算手續費；證交稅保持使用者輸入值，與規定試算不同的賣出另外列出提醒。
 - 用使用者快照複本驗證：設 2.8 折＋修正一筆資料後，6 檔的成本與現值與券商完全一致（個別現值差 1～4 元為券商捨入差）。
 - 程式：`server/services/feeConfig.ts`、`server/services/fees.ts`、`fifo.ts` `calcBrokerage`、`transactions.ts` `rebuildLedger`；API `GET/POST /api/fees/recalc`、IPC `fees:recalc-preview/apply`；測試 `scripts/test-fees.mts`（6）。
+## PWA＋手機版面（2026-12-02）
+- PWA：`public/manifest.webmanifest`（standalone、深色主題、繁中）、`public/icons/`（由 `resources/icon.icns` 產生；原圖最大 256px，之後可換更清晰的大圖）、`public/sw.js`、`index.html` iOS meta（apple-touch-icon、black-translucent 狀態列、viewport-fit=cover）。只在網頁版正式建置註冊 service worker（Electron、開發模式不註冊）。
+- Service worker 策略：`/api/*` 一律不攔截、不快取（帳務與登入必須即時）；頁面網路優先、離線才用快取；`/assets/*`（檔名含雜湊）快取優先；圖示／manifest 先回快取再背景更新。`sw.js`、manifest 在 Vercel 設 `Cache-Control: no-cache`。
+- 手機版面（< 768px，Tailwind `md`）：側欄隱藏 → 底部導覽列（總覽／持倉／行情／交易／更多；更多＝分析、規則檢查、設定、登出）；網頁版手機隱藏頂部標題列；`h-dvh`＋safe-area 內距；頁面內距 `p-4 md:p-6`；持倉、交易紀錄改卡片列表；年度損益、規則檢查表格可左右滑動；Modal 限高可捲動；交易表單手機兩欄。
+- 驗證：內建瀏覽器手機尺寸截圖（持倉、總覽、交易、新增交易表單、更多選單、行情）；Chrome 實測 service worker 註冊並啟用、快取只有外殼、沒有任何 `/api`（測完已取消註冊）；1280px 版面不變；桌面版（最小寬 900px）維持側欄。內建瀏覽器本身不支援 service worker（註冊失敗是它的限制）。
+- 安裝：iPhone Safari →「分享」→「加入主畫面」；Android Chrome → 選單「安裝應用程式」。
