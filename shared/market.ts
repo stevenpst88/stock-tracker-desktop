@@ -80,12 +80,13 @@ export function sma(values: number[], n: number): (number | null)[] {
 }
 
 export type OverlayRow = { date: string } & Partial<Record<MarketKey, number>>;
+type OverlaySeries = Partial<Record<MarketKey, { date: string; close: number }[]>>;
 
 /**
- * 疊加比較：每條序列以「區間內自己的第一筆收盤」為基準換成漲跌 %，依日期聯集排序對齊。
- * 台股與美股、原油假日不同 → 某序列當天沒資料時沿用前一筆（forward-fill）；序列開始之前保持空白。
+ * 依日期聯集對齊各序列的「實際收盤價」：台股與美股、原油假日不同 → 某序列當天沒資料時
+ * 沿用前一筆（forward-fill）；序列開始之前保持空白；忽略 0 與非數字。
  */
-export function normalizeOverlay(series: Partial<Record<MarketKey, { date: string; close: number }[]>>): OverlayRow[] {
+export function alignCloses(series: OverlaySeries): OverlayRow[] {
   const keys = (Object.keys(series) as MarketKey[]).filter(k => (series[k]?.length ?? 0) > 0);
   const byKey = new Map<MarketKey, Map<string, number>>();
   const dates = new Set<string>();
@@ -99,22 +100,32 @@ export function normalizeOverlay(series: Partial<Record<MarketKey, { date: strin
     }
     byKey.set(k, m);
   }
-  const sorted = [...dates].sort();
-  const base = new Map<MarketKey, number>();
   const last = new Map<MarketKey, number>();
-  const rows: OverlayRow[] = [];
-  for (const date of sorted) {
+  return [...dates].sort().map(date => {
     const row: OverlayRow = { date };
     for (const k of keys) {
       const v = byKey.get(k)!.get(date);
-      if (v !== undefined) {
-        if (!base.has(k)) base.set(k, v);
-        last.set(k, v);
-      }
+      if (v !== undefined) last.set(k, v);
       const cur = last.get(k);
-      if (cur !== undefined) row[k] = Math.round((cur / base.get(k)! - 1) * 10000) / 100;
+      if (cur !== undefined) row[k] = cur;
     }
-    rows.push(row);
-  }
-  return rows;
+    return row;
+  });
+}
+
+/**
+ * 疊加比較：每條序列以「區間內自己的第一筆收盤」為基準換成漲跌 %（對齊規則同 alignCloses）。
+ */
+export function normalizeOverlay(series: OverlaySeries): OverlayRow[] {
+  const base = new Map<MarketKey, number>();
+  return alignCloses(series).map(raw => {
+    const row: OverlayRow = { date: raw.date };
+    for (const k of Object.keys(raw) as (MarketKey | 'date')[]) {
+      if (k === 'date') continue;
+      const v = raw[k]!;
+      if (!base.has(k)) base.set(k, v);
+      row[k] = Math.round((v / base.get(k)! - 1) * 10000) / 100;
+    }
+    return row;
+  });
 }

@@ -6,7 +6,7 @@ import {
 import MarketStrip from '../../components/MarketStrip';
 import { api } from '../../api';
 import {
-  MARKET_RANGES, MARKET_RANGE_LABELS, MARKET_TICKERS, marketInfo, normalizeOverlay, rangeStart, sma,
+  MARKET_RANGES, MARKET_RANGE_LABELS, MARKET_TICKERS, alignCloses, marketInfo, normalizeOverlay, rangeStart, sma,
 } from '../../../shared/market';
 import type { MarketBar, MarketKey, MarketRange } from '../../../shared/market';
 
@@ -17,6 +17,10 @@ const MA_LINES = [
 ] as const;
 
 const tick = { fill: '#94a3b8', fontSize: 11 };
+
+function fmtValue(n: number, decimals: number): string {
+  return n.toLocaleString('zh-TW', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
 
 /** 成交量刻度：依大小用「億」或「萬」 */
 function fmtVolume(v: number): string {
@@ -97,11 +101,13 @@ function OverlayChart() {
   const [selected, setSelected] = useState<MarketKey[]>(['taiex', 'nasdaq', 'usdTwd', 'wti']);
   const { data, errors, loading } = useBars(MARKET_TICKERS.map(t => t.key), range);
 
-  const rows = useMemo(() => {
+  const { rows, rawByDate } = useMemo(() => {
     const from = rangeStart(range).toISOString().slice(0, 10);
     const series: Partial<Record<MarketKey, { date: string; close: number }[]>> = {};
     for (const k of selected) series[k] = (data[k] ?? []).filter(b => b.date >= from);
-    return normalizeOverlay(series);
+    // 實際數字（匯率金額、油價、指數點數），給滑鼠提示用
+    const raw = new Map(alignCloses(series).map(r => [r.date, r]));
+    return { rows: normalizeOverlay(series), rawByDate: raw };
   }, [data, selected, range]);
 
   const toggle = (k: MarketKey) =>
@@ -138,7 +144,12 @@ function OverlayChart() {
               <Tooltip
                 contentStyle={tooltipStyle}
                 labelStyle={{ color: '#cbd5e1' }}
-                formatter={(v, name) => [`${Number(v) > 0 ? '+' : ''}${Number(v).toFixed(2)}%`, marketInfo(name as MarketKey).label]}
+                formatter={(v, name, item) => {
+                  const info = marketInfo(name as MarketKey);
+                  const actual = rawByDate.get((item?.payload as { date?: string } | undefined)?.date ?? '')?.[info.key];
+                  const pct = `${Number(v) > 0 ? '+' : ''}${Number(v).toFixed(2)}%`;
+                  return [actual != null ? `${pct}（${fmtValue(actual, info.decimals)} ${info.unit}）` : pct, info.label];
+                }}
               />
               <Legend formatter={name => marketInfo(name as MarketKey).label} wrapperStyle={{ fontSize: 12 }} />
               {selected.map(k => (
@@ -151,6 +162,69 @@ function OverlayChart() {
       <p className="text-[11px] text-slate-600 mt-2">
         每條線以區間第一個交易日為 0%；台股、美股、原油假日不同，休市日沿用前一日收盤。
       </p>
+    </Card>
+  );
+}
+
+// ── 美元／台幣匯率走勢：Y 軸就是匯率金額 ─────────────────
+function UsdTwdChart() {
+  const [range, setRange] = useState<MarketRange>('3mo');
+  const { data, errors, loading } = useBars(['usdTwd'], range);
+  const info = marketInfo('usdTwd');
+
+  const rows = useMemo(() => {
+    const from = rangeStart(range).toISOString().slice(0, 10);
+    return (data.usdTwd ?? []).filter(b => b.date >= from).map(b => ({ date: b.date, rate: b.close }));
+  }, [data, range]);
+
+  const stats = useMemo(() => {
+    if (rows.length === 0) return null;
+    const rates = rows.map(r => r.rate);
+    const first = rates[0];
+    const last = rates[rates.length - 1];
+    return { first, last, high: Math.max(...rates), low: Math.min(...rates), change: last - first, pct: (last / first - 1) * 100 };
+  }, [rows]);
+
+  const f = (n: number) => fmtValue(n, info.decimals);
+
+  return (
+    <Card title="美元／台幣匯率（1 美元兌台幣）" right={<RangePicker value={range} onChange={setRange} />}>
+      {stats && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-3 text-sm">
+          <div><div className="text-xs text-slate-500">最新</div><div className="text-slate-100 tabular-nums">{f(stats.last)}</div></div>
+          <div>
+            <div className="text-xs text-slate-500">區間變化</div>
+            <div className={clsx('tabular-nums', stats.change > 0 ? 'text-emerald-400' : stats.change < 0 ? 'text-red-400' : 'text-slate-300')}>
+              {stats.change > 0 ? '+' : ''}{f(stats.change)}（{stats.pct > 0 ? '+' : ''}{stats.pct.toFixed(2)}%）
+            </div>
+          </div>
+          <div><div className="text-xs text-slate-500">區間最高</div><div className="text-slate-100 tabular-nums">{f(stats.high)}</div></div>
+          <div><div className="text-xs text-slate-500">區間最低</div><div className="text-slate-100 tabular-nums">{f(stats.low)}</div></div>
+        </div>
+      )}
+      <div className="h-64">
+        {errors.usdTwd ? (
+          <div className="h-full flex items-center justify-center text-sm text-red-400">抓取失敗：{errors.usdTwd}</div>
+        ) : loading && rows.length === 0 ? (
+          <div className="h-full flex items-center justify-center text-sm text-slate-500">載入中...</div>
+        ) : (
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={rows} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
+              <CartesianGrid stroke="#1e293b" />
+              <XAxis dataKey="date" tick={tick} minTickGap={40} tickFormatter={d => d.slice(5)} />
+              <YAxis tick={tick} width={56} domain={['auto', 'auto']} tickFormatter={v => Number(v).toFixed(2)} />
+              {stats && <ReferenceLine y={stats.first} stroke="#475569" strokeDasharray="4 4" />}
+              <Tooltip
+                contentStyle={tooltipStyle}
+                labelStyle={{ color: '#cbd5e1' }}
+                formatter={v => [`${f(Number(v))} 台幣`, '1 美元']}
+              />
+              <Line type="monotone" dataKey="rate" stroke={info.color} dot={false} strokeWidth={1.8} isAnimationActive={false} />
+            </LineChart>
+          </ResponsiveContainer>
+        )}
+      </div>
+      <p className="text-[11px] text-slate-600 mt-2">虛線為區間第一天的匯率；數字越大代表台幣越弱（1 美元換得越多台幣）。</p>
     </Card>
   );
 }
@@ -291,6 +365,7 @@ export default function Market() {
       <h1 className="text-xl font-bold text-slate-100">行情</h1>
       <MarketStrip />
       <OverlayChart />
+      <UsdTwdChart />
       <CandleChart />
     </div>
   );
