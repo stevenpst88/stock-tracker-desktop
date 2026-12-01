@@ -154,3 +154,12 @@
 - `stock-tracker-web` 已用 `vercel git connect` 連上 `stevenpst88/stock-tracker-desktop`，Production Branch = `main`：合併進 main 自動部署正式版；其他分支與 PR 自動產生 Preview（受 Vercel Authentication 保護、沒接資料庫，只用來看建置是否成功）。
 - 建置設定以 repo 內的 `vercel.json` 為準（`ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci`、`npm run build:web`）；專案頁顯示的 Framework 預設值會被它覆蓋。注意 `package.json` 的 `build` 是 electron-forge，不能拿掉 `vercel.json` 的 buildCommand。
 - 手動部署仍可用：`npx vercel deploy --prod --scope stevens-projects-d974539b`（一律明寫 `--prod` 或 `--target preview`）。
+
+## 行情功能（2026-12-01）
+- 內容：美元／台幣（TWD=X）、WTI（CL=F）、Brent（BZ=F）、加權指數（^TWII）、那斯達克綜合指數（^IXIC），資料來源 Yahoo Finance。
+- 畫面：總覽頁最上方一排行情小卡（每 60 秒自動更新、頁面隱藏時暫停）；側欄新「行情」頁：
+  - 疊加比較：可勾選序列，各自以區間第一個交易日為 0% 換成漲跌 %，台美假日不同時沿用前一日收盤（`normalizeOverlay`）。
+  - K 線：加權／那斯達克切換，K 棒＋MA5/20/60＋成交量（日 K 多抓 100 天暖身，讓 MA60 從畫面第一天就有值）。
+- 程式：`shared/market.ts`（代號設定、`sma`、`normalizeOverlay`）、`YahooFinanceProvider.fetchTickerQuote/fetchTickerBars`（日期用交易所 gmtoffset 換算當地日）、`server/services/market.ts`（記憶體快取：報價 60 秒、日 K 15 分鐘，不寫 DB）、`/api/market/board`、`/api/market/history?key=&range=`（需登入）、IPC `market:board`／`market:history`。
+- Yahoo 注意：^TWII 當天那根成交量為 0（盤後才補），畫面照樣顯示。
+- 測試：`scripts/test-market.mts`（6）、web-api 套件加行情路由（原始碼／打包版各 26）。

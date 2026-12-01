@@ -5,6 +5,7 @@ import type {
   Stock, UpdateStockMetaInput, DataExportResult, DataImportResult,
 } from '../shared/types';
 import type { RulesCheckResponse } from '../shared/rules';
+import type { MarketBar, MarketBoard, MarketKey, MarketRange } from '../shared/market';
 
 const api = {
   stocks: {
@@ -66,6 +67,10 @@ const api = {
   },
   rules: {
     check: (): Promise<RulesCheckResponse> => ipcRenderer.invoke(IPC.RULES_CHECK),
+  },
+  market: {
+    board: (): Promise<MarketBoard> => ipcRenderer.invoke(IPC.MARKET_BOARD),
+    history: (key: MarketKey, range: MarketRange): Promise<MarketBar[]> => ipcRenderer.invoke(IPC.MARKET_HISTORY, key, range),
   },
 };
 

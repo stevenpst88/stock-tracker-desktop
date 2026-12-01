@@ -4,6 +4,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Db } from '../db/types.ts';
 import type { PriceService } from '../services/prices.ts';
+import type { MarketService } from '../services/market.ts';
 import { invalidatePriceCache } from '../services/prices.ts';
 import { listStocks, addStock, deleteStock, updateStockMeta } from '../services/stocks.ts';
 import {
@@ -35,6 +36,7 @@ import { HttpError } from './validate.ts';
 export interface ApiContext {
   db: Db;
   priceService: PriceService;
+  marketService: MarketService;
 }
 
 export interface AuthEnv {
@@ -212,6 +214,14 @@ function buildRoutes(opts: ApiOptions): Route[] {
       return json({ ok: true });
     }),
     r('GET', 'prices/:code', async (req, p) => ok(await (await req.ctx()).priceService.getPrice(v.code(p.code, 'code')))),
+
+    // --- 行情（匯率、原油、指數） ---
+    r('GET', 'market/board', async req => ok(await (await req.ctx()).marketService.getBoard())),
+    r('GET', 'market/history', async req => {
+      const key = v.marketKey(req.query.get('key'));
+      const range = v.marketRange(req.query.get('range'));
+      return ok(await (await req.ctx()).marketService.getHistory(key, range));
+    }),
 
     // --- Settings ---
     r('GET', 'settings/:key', async (req, p) => json(await getSetting((await req.ctx()).db, v.settingKey(p.key)))),

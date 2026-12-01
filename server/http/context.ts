@@ -2,12 +2,13 @@
 import type { Db } from '../db/types.ts';
 import { initSchema } from '../db/migrate.ts';
 import { PriceService } from '../services/prices.ts';
-import type { IPriceProvider } from '../providers/IPriceProvider.ts';
+import type { IMarketDataProvider, IPriceProvider } from '../providers/IPriceProvider.ts';
+import { MarketService } from '../services/market.ts';
 import { ensureWebTables } from './webTables.ts';
 import type { ApiContext } from './router.ts';
 
 /** 回傳 getContext()：第一次呼叫時建立並初始化；失敗會在下次請求重試 */
-export function lazyContext(createDb: () => Db, createProvider: () => IPriceProvider): () => Promise<ApiContext> {
+export function lazyContext(createDb: () => Db, createProvider: () => IPriceProvider & IMarketDataProvider): () => Promise<ApiContext> {
   let pending: Promise<ApiContext> | null = null;
   return () => {
     pending ??= (async () => {
@@ -19,7 +20,8 @@ export function lazyContext(createDb: () => Db, createProvider: () => IPriceProv
         await db.close().catch(() => {});
         throw e;
       }
-      return { db, priceService: new PriceService(db, createProvider()) };
+      const provider = createProvider();
+      return { db, priceService: new PriceService(db, provider), marketService: new MarketService(provider) };
     })().catch(e => {
       pending = null;
       throw e;

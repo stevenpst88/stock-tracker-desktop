@@ -7,6 +7,7 @@ import Analysis from './screens/Analysis';
 import Radar from './screens/Radar';
 import Rules from './screens/Rules';
 import Settings from './screens/Settings';
+import Market from './screens/Market';
 import AuthGate from './components/AuthGate';
 import DesktopOnly from './components/DesktopOnly';
 import { isWeb } from './api';
@@ -37,6 +38,7 @@ export default function App() {
             <Routes>
               <Route path="/" element={<Dashboard />} />
               <Route path="/holdings" element={<Holdings />} />
+              <Route path="/market" element={<Market />} />
               <Route path="/transactions" element={<Transactions />} />
               <Route path="/analysis" element={<Analysis />} />
               <Route path="/radar" element={isWeb ? <DesktopOnly feature="雷達" /> : <Radar />} />

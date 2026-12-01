@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { createLibsqlDb } from '../../server/db/libsqlAdapter.ts';
 import { createHash } from 'node:crypto';
 import { hashPassword } from '../../server/http/auth.ts';
-import type { IPriceProvider } from '../../server/providers/IPriceProvider.ts';
+import type { IMarketDataProvider, IPriceProvider } from '../../server/providers/IPriceProvider.ts';
 import type { createApiHandler as CreateApiHandler } from '../../server/http/router.ts';
 import type { lazyContext as LazyContext } from '../../server/http/context.ts';
 import type { QuoteData } from '../../shared/types.ts';
@@ -23,7 +23,16 @@ const PASSWORD = 'correct horse battery staple';
 const SECRET = 'test-secret-'.padEnd(48, 'x');
 
 const PRICES: Record<string, number> = { TEST1: 120, TEST2: 50 };
-const fakeProvider: IPriceProvider & { fetchMarketContext(): Promise<unknown> } = {
+const fakeProvider: IPriceProvider & IMarketDataProvider & { fetchMarketContext(): Promise<unknown> } = {
+  async fetchTickerQuote(ticker: string) {
+    return ticker === 'BZ=F' ? null : { value: 32.5, change: 0.1, changePct: 0.31, time: '2026-12-01T05:30:00Z' };
+  },
+  async fetchTickerBars(ticker: string) {
+    return [
+      { date: '2026-11-28', open: 100, high: 105, low: 99, close: 104, volume: ticker === '^TWII' ? 0 : 1000 },
+      { date: '2026-12-01', open: 104, high: 106, low: 101, close: 102, volume: 1200 },
+    ];
+  },
   name: 'fake',
   async fetchQuote(code: string): Promise<QuoteData> {
     return { stockCode: code, price: PRICES[code] ?? 0, changeAbs: 1, changePct: 1, volume: 1000, fetchedAt: new Date().toISOString(), isDelayed: true };
@@ -280,6 +289,21 @@ export async function runWebApiSuite(label: string, mods: SuiteModules): Promise
       assert.deepEqual(imp.data, { imported: 1 });
       assert.equal((await call('/api/dividends/sync')).data.length, 0);
       assert.equal((await call('/api/dividends/import', { method: 'POST', body: { items: 'x' } })).status, 400);
+    });
+
+    await test('market：行情看板、日 K、參數驗證', async () => {
+      const b = await call('/api/market/board');
+      assert.equal(b.status, 200);
+      assert.equal(b.data.quotes.usdTwd.value, 32.5);
+      assert.deepEqual(b.data.failed, ['brent']);
+      const h = await call('/api/market/history?key=nasdaq&range=1mo');
+      assert.equal(h.status, 200);
+      assert.equal(h.data.length, 2);
+      assert.equal(h.data[1].close, 102);
+      assert.equal((await call('/api/market/history?key=taiex')).status, 200, 'range 預設 3mo');
+      assert.equal((await call('/api/market/history?key=bitcoin&range=1mo')).status, 400);
+      assert.equal((await call('/api/market/history?key=taiex&range=5y')).status, 400);
+      assert.equal((await call('/api/market/board', { noCookie: true })).status, 401);
     });
 
     await test('rules check', async () => {
