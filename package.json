@@ -13,6 +13,7 @@
     "web:dev": "node --experimental-strip-types --no-warnings scripts/web-dev.mts",
     "web:preview": "node --experimental-strip-types --no-warnings scripts/web-dev.mts --preview",
     "web:hash-password": "node --experimental-strip-types --no-warnings scripts/hash-password.mts",
+    "snapshot": "node --experimental-strip-types --no-warnings scripts/pull-snapshot.mts",
     "test": "for f in scripts/test-*.mts; do node --experimental-strip-types --no-warnings \"$f\" || exit 1; done"
   },
   "keywords": [],

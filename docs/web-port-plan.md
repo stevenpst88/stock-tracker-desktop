@@ -163,3 +163,13 @@
 - 程式：`shared/market.ts`（代號設定、`sma`、`normalizeOverlay`）、`YahooFinanceProvider.fetchTickerQuote/fetchTickerBars`（日期用交易所 gmtoffset 換算當地日）、`server/services/market.ts`（記憶體快取：報價 60 秒、日 K 15 分鐘，不寫 DB）、`/api/market/board`、`/api/market/history?key=&range=`（需登入）、IPC `market:board`／`market:history`。
 - Yahoo 注意：^TWII 當天那根成交量為 0（盤後才補），畫面照樣顯示。
 - 測試：`scripts/test-market.mts`（6）、web-api 套件加行情路由（原始碼／打包版各 26）。
+
+## 回測用：把雲端資料拉到本機（2026-12-01）
+- 決策（使用者同意）：資料只在網頁版（Turso）維護一份；回測前單向拉快照到本機，不做雙向同步、不在本機另存一份正本。
+- 指令：第一次 `npm run snapshot -- --setup`（貼上 Turso **Read Only** token，存在 `~/.stock-tracker/snapshot.env`，權限 600）；之後 `npm run snapshot`。
+- 產出：`~/stock-tracker-snapshots/`（資料夾 700、檔案 600）
+  - `stock-tracker-YYYYMMDD-HHmm.db`：與 app 相同 schema 的 SQLite，回測程式（Python sqlite3 / pandas）直接讀；`latest.db` 永遠是最新一份。
+  - 同名 `.json`：app 匯出格式，可在桌面版「匯入」。
+- 只讀：對雲端只做 SELECT／PRAGMA（`dumpTables`），本機用 `initSchema`＋`importTables` 重建；token 是 Turso Read Only，實測寫入會被 Turso 擋（`SQL write operations are forbidden`）。
+- 注意：快照只有帳務資料（股票、交易、FIFO 批次、已實現損益、配息、設定）；歷史股價不在 DB 裡，回測需另抓（可沿用 `YahooFinanceProvider.fetchTickerBars`）。
+- 程式：`scripts/pull-snapshot.mts`、`scripts/lib/snapshot.mts`；測試 `scripts/test-snapshot.mts`（4）。
