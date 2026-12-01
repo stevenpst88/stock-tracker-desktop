@@ -121,3 +121,20 @@
 - Vercel 是否直接採用建置產生的 `.vercel/output`（Build Output API）、`.vc-config.json` 的 `regions`、`dest` 帶查詢字串的行為 → 先部署 Preview 驗證。
 - Vercel 專案 Node 版本設 22（建置腳本用 `--experimental-strip-types`）。
 - 匯入檔上限約 4.4MB（Vercel 請求上限 4.5MB）；真實資料若含大量雷達快取可能超過 → 屆時評估匯出時排除快取表或分段上傳。
+
+## Phase 3 進度（2026-12-01 晚）
+- PR stevenpst88/stock-tracker-desktop#3 已合併（merge commit 403b17e）。
+- Vercel 專案 `stock-tracker-web`（team stevens-projects-d974539b），用本機已登入的 Vercel CLI 建立（Vercel MCP 連接器沒有寫入權限，403）。**尚未連 Git**。新增 `.vercelignore`（CLI 上傳時排除本機產物與資料檔）。
+- 已在 Vercel 上驗證（Phase 2 列的未知數都解了）：
+  - 建置指令產生的 `.vercel/output`（Build Output API）會被直接採用；遠端建置約 25 秒。
+  - `/api/(.*)` → function 的路由、`__path`、安全標頭（X-Frame-Options 等）、非 GET 缺標頭 403 都正常。
+  - Function 跑在 hnd1（`x-vercel-id: hkg1::hnd1::…`）。
+  - Preview 部署預設受 Vercel Authentication 保護（未授權 302）；以 `vercel curl` 測：`/api/me` → 401、登入 → 500「尚未設定 TURSO_DATABASE_URL」（預期，Preview 沒接 DB）。
+- 注意：新專案第一次 `vercel deploy` 即使沒加 `--prod` 也會成為 production（Phase 0 也遇過）。目前 production（stock-tracker-web-pied.vercel.app）沒有任何環境變數 → 所有 API 回 500，只露出前端靜態檔，沒有資料。之後部署請一律明確指定 `--target preview` 或 `--prod`。
+- 環境變數現況：Preview 有測試用 `AUTH_PASSWORD_HASH`／`SESSION_SECRET`（測試密碼在 `~/stock-tracker-test/web/vercel-preview-password.txt`）；Production 全空。
+- 待使用者：建 Turso 正式 DB（東京 aws-ap-northeast-1）＋ token；設定正式登入密碼；決定是否連 Git 自動部署；之後 `vercel deploy --prod` → 從桌面版匯出 JSON → 網頁版匯入。
+- Turso 正式 DB：`stock-tracker`（org stevennlee，group default = AWS AP NorthEast Tokyo，一般 libSQL，非 TursoDB beta），2026-12-01 在 Turso 網頁建立。`TURSO_DATABASE_URL` 已設進 Vercel Production。token 由使用者在 Turso 網頁建立、經 `scripts/vercel-setup-prod-env.sh` 直接寫入（不經手）。
+- 2026-12-01 22:35：Production 正式部署（stock-tracker-web-pied.vercel.app）。登入保護正常（未登入 401、偽造 cookie 401、function 在 hnd1）。但第一次連 Turso 回 HTTP 400（initSchema 第一句就失敗）→ 與 Phase 0 相同症狀，推斷 token 貼錯。`scripts/vercel-setup-prod-env.sh token` 加了只重設 token 的模式與形狀檢查（eyJ 開頭、3 段、長度 ≥100；貼成網址會直接提示），請使用者重貼。
+- 2026-12-01 22:45：使用者重貼 token（形狀檢查通過）後重新部署，Production 連上 Turso：錯誤密碼回 401「密碼錯誤」（initSchema＋登入限流寫入成功）。`vercelEntry.ts` 加了 `diagnoseTurso()`：DB 初始化失敗時以原始 HTTP 請求重打 Turso，把伺服器訊息與 token 形狀（長度／段數，不含內容）寫進日誌（libsql HTTP client 會丟掉非 JSON 錯誤內容，只剩「HTTP status 400」）。
+- 下一步（使用者操作）：桌面版「設定 → 匯出全部資料（JSON）」→ 網頁版登入 →「設定 → 匯入（JSON）」→ 對照總覽／持倉／交易紀錄。匯入檔上限約 4.4MB。
+- 資料搬移：使用者決定直接在網頁版重新建立資料（原資料在舊 Windows 單機版）。備案：若還找得到 Windows 版的 `stock-tracker.db`（含 -wal/-shm），可用 Mac 桌面版「匯入（JSON 或 .db）」讀進來 → 匯出 JSON → 網頁版匯入。

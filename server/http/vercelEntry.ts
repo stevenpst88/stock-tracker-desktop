@@ -6,7 +6,29 @@ import { YahooFinanceProvider } from '../providers/yahooFinanceProvider.ts';
 import { createApiHandler } from './router.ts';
 import { lazyContext } from './context.ts';
 
-const getContext = lazyContext(
+/**
+ * libsql HTTP client 遇到非 JSON 的錯誤回應時會丟掉伺服器訊息（只剩 "HTTP status 400"）。
+ * 初始化失敗時用原始請求再打一次，把 Turso 回的訊息與 token「形狀」寫進日誌（不含 token 內容）。
+ */
+async function diagnoseTurso(): Promise<void> {
+  const url = process.env.TURSO_DATABASE_URL ?? '';
+  const token = process.env.TURSO_AUTH_TOKEN ?? '';
+  const shape = `token: length=${token.length} dots=${(token.match(/\./g) ?? []).length} eyJ=${token.startsWith('eyJ')} ws=${/\s/.test(token)}`;
+  try {
+    const base = url.replace(/^libsql:/, 'https:').replace(/\/+$/, '');
+    const r = await fetch(`${base}/v2/pipeline`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ requests: [{ type: 'execute', stmt: { sql: 'SELECT 1' } }, { type: 'close' }] }),
+    });
+    const body = (await r.text()).slice(0, 300);
+    console.error(`[turso-diagnose] host=${new URL(base).host} ${shape} -> HTTP ${r.status} (${r.headers.get('content-type')}) ${body}`);
+  } catch (e) {
+    console.error(`[turso-diagnose] ${shape} fetch failed`, e);
+  }
+}
+
+const baseContext = lazyContext(
   () => {
     const url = process.env.TURSO_DATABASE_URL;
     if (!url) throw new Error('伺服器尚未設定 TURSO_DATABASE_URL');
@@ -14,6 +36,12 @@ const getContext = lazyContext(
   },
   () => new YahooFinanceProvider(),
 );
+
+let diagnosed = false;
+const getContext: typeof baseContext = () => baseContext().catch(async e => {
+  if (!diagnosed) { diagnosed = true; await diagnoseTurso(); }
+  throw e;
+});
 
 const handler = createApiHandler({
   getContext,

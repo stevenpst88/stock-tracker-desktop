@@ -20,5 +20,5 @@ exports/
 backups/
 test-data/
 
-# Vercel build output
-.vercel/
+# Vercel（link 設定與 build output；寫成 .vercel 讓 `vercel link` 不再改這個檔）
+.vercel
