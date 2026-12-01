@@ -2,6 +2,7 @@ export const IPC = {
   STOCKS_LIST:       'stocks:list',
   STOCKS_ADD:        'stocks:add',
   STOCKS_DELETE:     'stocks:delete',
+  STOCKS_UPDATE_META:'stocks:update-meta',
 
   TXN_LIST:          'txn:list',
   TXN_ADD:           'txn:add',
@@ -41,6 +42,11 @@ export const IPC = {
   RADAR_BACKTEST:       'radar:backtest',
   AI_REC_SAVE:          'ai:rec-save',
   AI_REC_RECENT:        'ai:rec-recent',
+
+  DATA_EXPORT:          'data:export',
+  DATA_IMPORT:          'data:import',
+
+  RULES_CHECK:          'rules:check',
 } as const;
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC];

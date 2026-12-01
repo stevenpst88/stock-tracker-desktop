@@ -2,13 +2,16 @@ import { contextBridge, ipcRenderer } from 'electron';
 import { IPC } from './ipc/channels';
 import type {
   AddStockInput, AddTransactionInput, TxnFilter, CalcFeesInput, DividendSyncItem, AddRadarInput,
+  Stock, UpdateStockMetaInput, DataExportResult, DataImportResult,
 } from '../shared/types';
+import type { RulesCheckResponse } from '../shared/rules';
 
 const api = {
   stocks: {
     list:   ()                   => ipcRenderer.invoke(IPC.STOCKS_LIST),
     add:    (s: AddStockInput)   => ipcRenderer.invoke(IPC.STOCKS_ADD, s),
     delete: (code: string)       => ipcRenderer.invoke(IPC.STOCKS_DELETE, code),
+    updateMeta: (m: UpdateStockMetaInput): Promise<Stock> => ipcRenderer.invoke(IPC.STOCKS_UPDATE_META, m),
   },
   transactions: {
     list:     (f?: TxnFilter)                          => ipcRenderer.invoke(IPC.TXN_LIST, f),
@@ -56,6 +59,13 @@ const api = {
     backtest:      ()                              => ipcRenderer.invoke(IPC.RADAR_BACKTEST),
     aiRecSave:     (recs: unknown[])               => ipcRenderer.invoke(IPC.AI_REC_SAVE, recs),
     aiRecRecent:   (days?: number)                 => ipcRenderer.invoke(IPC.AI_REC_RECENT, days ?? 7),
+  },
+  data: {
+    exportAll: (): Promise<DataExportResult> => ipcRenderer.invoke(IPC.DATA_EXPORT),
+    importAll: (): Promise<DataImportResult> => ipcRenderer.invoke(IPC.DATA_IMPORT),
+  },
+  rules: {
+    check: (): Promise<RulesCheckResponse> => ipcRenderer.invoke(IPC.RULES_CHECK),
   },
 };
 

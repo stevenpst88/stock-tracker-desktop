@@ -1,11 +1,28 @@
 export type MarketType = 'TWSE' | 'OTC' | 'ETF';
 export type TxnType = 'BUY' | 'SELL' | 'DIVIDEND';
 
+/** 標的分類：核心部位（ETF 定期定額）／持股帳個股／實驗帳；null = 未分類 */
+export type StockCategory = 'core_etf' | 'holding' | 'experiment';
+export const STOCK_CATEGORIES: readonly StockCategory[] = ['core_etf', 'holding', 'experiment'];
+export const STOCK_CATEGORY_LABELS: Record<StockCategory, string> = {
+  core_etf:   '核心部位／定期定額（ETF）',
+  holding:    '持股帳個股',
+  experiment: '實驗帳',
+};
+
 export interface Stock {
   code: string;
   name: string;
   market: MarketType;
   currency: 'TWD';
+  category: StockCategory | null;
+  industry: string | null;
+}
+
+export interface UpdateStockMetaInput {
+  code: string;
+  category: StockCategory | null;
+  industry: string | null;
 }
 
 export interface Transaction {
@@ -80,6 +97,8 @@ export interface HoldingSummary {
   dayChange: number;
   dayChangePct: number;
   lots: FifoLot[];
+  /** true = 股價抓取失敗，currentPrice 以平均成本代替 */
+  priceIsFallback?: boolean;
 }
 
 export interface PortfolioSummary {
@@ -258,3 +277,20 @@ export interface MarginData {
   shortBalance: number;    // 融券餘額（張）
   shortChange: number;     // 融券增減
 }
+
+// ── 資料匯出／匯入 ──
+export type DataExportResult =
+  | { ok: true; path: string; counts: Record<string, number> }
+  | { ok: false; canceled?: boolean; error?: string };
+
+export type DataImportResult =
+  | {
+      ok: true;
+      source: 'json' | 'db';
+      filePath: string;
+      backupPath: string;
+      imported: Record<string, number>;
+      skipped: string[];
+      warnings: string[];
+    }
+  | { ok: false; canceled?: boolean; error?: string; backupPath?: string };
