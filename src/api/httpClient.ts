@@ -6,6 +6,7 @@ import type {
 } from '../../shared/types';
 import type { RulesCheckResponse } from '../../shared/rules';
 import type { MarketBar, MarketBoard, MarketKey, MarketRange } from '../../shared/market';
+import type { FeeRecalcPreview, FeeRecalcResult } from '../../server/services/fees.ts';
 
 /** 收到 401 時廣播，讓 AuthGate 切回登入頁 */
 export const UNAUTHORIZED_EVENT = 'stock-tracker:unauthorized';
@@ -191,6 +192,10 @@ export const httpClient: ElectronAPI = {
   },
   rules: {
     check: () => request<RulesCheckResponse>('GET', 'rules/check'),
+  },
+  fees: {
+    previewRecalc: () => request<FeeRecalcPreview>('GET', 'fees/recalc'),
+    applyRecalc: () => request<FeeRecalcResult>('POST', 'fees/recalc', {}),
   },
   market: {
     board: () => request<MarketBoard>('GET', 'market/board'),

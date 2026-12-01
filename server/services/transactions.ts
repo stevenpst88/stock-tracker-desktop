@@ -2,6 +2,7 @@ import type { AddTransactionInput, CalcFeesInput, DividendSyncItem, FeeCalculati
 import type { Db, DbExecutor } from '../db/types.ts';
 import { calcFees, processBuy, processSell, undoBuy, undoSell } from './fifo.ts';
 import { getSetting } from './settings.ts';
+import { getFeeConfig, taxRateFor } from './feeConfig.ts';
 
 interface TxnRow {
   id: number;
@@ -93,6 +94,29 @@ async function applyFifo(tx: DbExecutor, id: number, input: AddTransactionInput)
   }
 }
 
+/**
+ * 依交易紀錄（日期、id 順序）重建全部 FIFO 批次與已實現損益。
+ * 必須在呼叫端的 db.transaction 內執行。用於手續費重算等「改了已被賣出批次成本」的情境。
+ */
+export async function rebuildLedger(tx: DbExecutor): Promise<void> {
+  await tx.exec('DELETE FROM realized_pnl');
+  await tx.exec('DELETE FROM fifo_lots');
+  const rows = await tx.all<{
+    id: number; stock_code: string; type: 'BUY' | 'SELL'; date: string; shares: number; price_per_share: number;
+    brokerage_fee: number; transaction_tax: number;
+  }>(`
+    SELECT id, stock_code, type, date, shares, price_per_share, brokerage_fee, transaction_tax
+    FROM transactions WHERE type IN ('BUY', 'SELL')
+    ORDER BY date, CASE type WHEN 'BUY' THEN 0 ELSE 1 END, id
+  `);
+  for (const r of rows) {
+    await applyFifo(tx, r.id, {
+      stockCode: r.stock_code, type: r.type, date: r.date, shares: r.shares, pricePerShare: r.price_per_share,
+      brokerageFee: r.brokerage_fee, transactionTax: r.transaction_tax,
+    });
+  }
+}
+
 /** 新增交易＋FIFO（同一筆寫入交易）；回傳新交易 id */
 export async function addTransaction(db: Db, input: AddTransactionInput): Promise<number> {
   const netAmount = netAmountOf(input);
@@ -147,15 +171,13 @@ export async function deleteTransaction(db: Db, id: number): Promise<void> {
   });
 }
 
-/** 依設定的費率試算費用；ETF 證交稅 0.1%，一般股票 0.3% */
+/** 依設定的費率／折扣／最低手續費試算費用；ETF 證交稅 0.1%，一般股票依設定（預設 0.3%） */
 export async function calcFeesForInput(db: DbExecutor, input: CalcFeesInput): Promise<FeeCalculation> {
-  const brokerageRate = Number((await getSetting(db, 'brokerage_fee_rate')) ?? '0.001425');
-  let taxRate = Number((await getSetting(db, 'transaction_tax_rate')) ?? '0.003');
-  if (input.stockCode) {
-    const stock = await db.get<{ market: string }>('SELECT market FROM stocks WHERE code = ?', [input.stockCode]);
-    if (stock?.market === 'ETF') taxRate = 0.001;
-  }
-  return calcFees(input.type, input.shares, input.pricePerShare, brokerageRate, taxRate);
+  const cfg = await getFeeConfig(db);
+  const stock = input.stockCode
+    ? await db.get<{ market: string }>('SELECT market FROM stocks WHERE code = ?', [input.stockCode])
+    : undefined;
+  return calcFees(input.type, input.shares, input.pricePerShare, cfg.brokerageRate, taxRateFor(cfg, stock?.market), cfg.discount, cfg.minFee);
 }
 
 /** 匯入配息同步的結果（同一筆寫入交易） */

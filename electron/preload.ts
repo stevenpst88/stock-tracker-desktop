@@ -6,6 +6,7 @@ import type {
 } from '../shared/types';
 import type { RulesCheckResponse } from '../shared/rules';
 import type { MarketBar, MarketBoard, MarketKey, MarketRange } from '../shared/market';
+import type { FeeRecalcPreview, FeeRecalcResult } from '../server/services/fees.ts';
 
 const api = {
   stocks: {
@@ -67,6 +68,10 @@ const api = {
   },
   rules: {
     check: (): Promise<RulesCheckResponse> => ipcRenderer.invoke(IPC.RULES_CHECK),
+  },
+  fees: {
+    previewRecalc: (): Promise<FeeRecalcPreview> => ipcRenderer.invoke(IPC.FEES_RECALC_PREVIEW),
+    applyRecalc: (): Promise<FeeRecalcResult> => ipcRenderer.invoke(IPC.FEES_RECALC_APPLY),
   },
   market: {
     board: (): Promise<MarketBoard> => ipcRenderer.invoke(IPC.MARKET_BOARD),

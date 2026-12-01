@@ -3,7 +3,8 @@ import type { OpenDialogOptions } from 'electron';
 import path from 'path';
 import { IPC } from './channels';
 import { getAppDb, getDb } from '../database/index';
-import { writeExportFile, importFromFile, defaultExportFileName } from '../services/dataPortability.ts';
+import { writeExportFile, importFromFile, defaultExportFileName, backupDatabase } from '../services/dataPortability.ts';
+import { applyFeeRecalc, previewFeeRecalc } from '../../server/services/fees.ts';
 import { listStocks, addStock, deleteStock, updateStockMeta } from '../../server/services/stocks.ts';
 import {
   listTransactions, addTransaction, updateTransaction, deleteTransaction, calcFeesForInput, importDividends,
@@ -76,6 +77,14 @@ export function registerHandlers(priceService: PriceService, marketService: Mark
 
   // --- 規則檢查（唯讀，不產生任何買賣建議） ---
   ipcMain.handle(IPC.RULES_CHECK, (): Promise<RulesCheckResponse> => runRulesCheck(db, priceService));
+
+  // --- 手續費重算（執行前先用 VACUUM INTO 備份整顆 DB） ---
+  ipcMain.handle(IPC.FEES_RECALC_PREVIEW, () => previewFeeRecalc(db));
+  ipcMain.handle(IPC.FEES_RECALC_APPLY, async () => {
+    const backupPath = await backupDatabase(db, path.join(app.getPath('userData'), 'backups'));
+    const out = await applyFeeRecalc(db);
+    return { ...out, backupPath };
+  });
 
   // --- 行情（匯率、原油、指數） ---
   ipcMain.handle(IPC.MARKET_BOARD, () => marketService.getBoard());

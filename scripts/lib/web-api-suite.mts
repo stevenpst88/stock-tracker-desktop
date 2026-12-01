@@ -281,6 +281,27 @@ export async function runWebApiSuite(label: string, mods: SuiteModules): Promise
       assert.equal((await call('/api/settings/color_up')).data, '#ef4444');
       assert.equal((await call('/api/settings/color_down', { method: 'PUT', body: { value: 'green' } })).status, 400);
       assert.equal((await call('/api/settings/color_down', { method: 'PUT', body: { value: '#12345' } })).status, 400);
+      assert.equal((await call('/api/settings/brokerage_discount', { method: 'PUT', body: { value: '0.28' } })).status, 204);
+      assert.equal((await call('/api/settings/brokerage_discount', { method: 'PUT', body: { value: '2.8' } })).status, 400);
+      assert.equal((await call('/api/settings/brokerage_min_fee', { method: 'PUT', body: { value: '1.5' } })).status, 400);
+      assert.equal((await call('/api/settings/brokerage_min_fee', { method: 'PUT', body: { value: '1' } })).status, 204);
+      // 試算手續費會套用折扣（100,000 × 0.1425% × 0.28 = 39.9 → 39）
+      const f = await call('/api/transactions/calc-fees', { method: 'POST', body: { type: 'BUY', shares: 1000, pricePerShare: 100 } });
+      assert.equal(f.data.brokerageFee, 39);
+      // 重算：預覽 → 執行（附備份）→ 再預覽為 0
+      const pv = await call('/api/fees/recalc');
+      assert.equal(pv.status, 200);
+      assert.ok(pv.data.changes.length > 0);
+      assert.equal((await call('/api/fees/recalc', { method: 'POST', noHeader: true })).status, 403, 'CSRF 標頭');
+      const ap = await call('/api/fees/recalc', { method: 'POST', body: {} });
+      assert.equal(ap.status, 200);
+      assert.equal(ap.data.updated, pv.data.changes.length);
+      assert.match(ap.data.backupPath, /^\/api\/data\/backups\/\d+$/);
+      assert.equal((await call('/api/fees/recalc')).data.changes.length, 0);
+      // 恢復不打折，避免影響後面的測試數字
+      await call('/api/settings/brokerage_discount', { method: 'PUT', body: { value: '1' } });
+      await call('/api/settings/brokerage_min_fee', { method: 'PUT', body: { value: '0' } });
+      await call('/api/fees/recalc', { method: 'POST', body: {} });
     });
 
     await test('dividends：sync 預覽 → import', async () => {
@@ -332,6 +353,7 @@ export async function runWebApiSuite(label: string, mods: SuiteModules): Promise
       await call('/api/transactions', { method: 'POST', body: { stockCode: 'DIRTY', type: 'BUY', date: '2026-05-01', shares: 1, pricePerShare: 1, brokerageFee: 0, transactionTax: 0 } });
       await call('/api/settings/rules_holding_cash_twd', { method: 'PUT', body: { value: '1' } });
 
+      const backupsBefore = (await call('/api/data/backups')).data.length;
       const imp = await call('/api/data/import?name=my-export.json', { method: 'POST', raw: exp.text });
       assert.equal(imp.status, 200);
       assert.equal(imp.data.ok, true, JSON.stringify(imp.data));
@@ -358,7 +380,7 @@ export async function runWebApiSuite(label: string, mods: SuiteModules): Promise
       assert.equal(backup.status, 200);
       assert.match(backup.headers.get('content-disposition') ?? '', /stock-tracker-before-import-/);
       assert.ok(backup.data.tables.stocks.some((s: { code: string }) => s.code === 'DIRTY'));
-      assert.equal((await call('/api/data/backups')).data.length, 1);
+      assert.equal((await call('/api/data/backups')).data.length, Math.min(3, backupsBefore + 1));
       assert.equal((await call('/api/data/backups/999')).status, 404);
     });
 

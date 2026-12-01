@@ -1,6 +1,7 @@
 import type { DbExecutor } from '../db/types.ts';
-import { getSetting } from './settings.ts';
-import { getLotsForStock, getRealizedPnl } from './fifo.ts';
+import { calcBrokerage, getLotsForStock, getRealizedPnl } from './fifo.ts';
+import { getFeeConfig, taxRateFor } from './feeConfig.ts';
+import type { FeeConfig } from './feeConfig.ts';
 import { getTotalDividend } from './transactions.ts';
 import type { PriceService } from './prices.ts';
 import type { HoldingSummary, PortfolioSummary } from '../../shared/types.ts';
@@ -8,15 +9,15 @@ import type { HoldingSummary, PortfolioSummary } from '../../shared/types.ts';
 interface StockRow { code: string; name: string; market: string; }
 interface LotAgg { stock_code: string; total_shares: number; }
 
-/** 扣除預估賣出費用後的淨現值（與券商 App 的「預估損益」計算方式一致） */
-function calcNetValue(grossValue: number, brokerageRate: number, taxRate = 0.003): number {
-  const fee = Math.floor(grossValue * brokerageRate);
-  const tax = Math.floor(grossValue * taxRate);
+/** 扣除預估賣出費用（含券商折扣與最低手續費）後的淨現值（與券商 App 的「現值／預估損益」一致） */
+function calcNetValue(grossValue: number, cfg: FeeConfig, taxRate: number): number {
+  const fee = calcBrokerage(grossValue, cfg.brokerageRate, cfg.discount, cfg.minFee);
+  const tax = Math.floor(grossValue * taxRate + 1e-7);
   return grossValue - fee - tax;
 }
 
 export async function buildPortfolioSummary(db: DbExecutor, priceService: PriceService): Promise<PortfolioSummary> {
-  const brokerageRate = Number((await getSetting(db, 'brokerage_fee_rate')) ?? '0.001425');
+  const feeCfg = await getFeeConfig(db);
 
   const activeLots = await db.all<LotAgg>(`
     SELECT stock_code, SUM(remaining_shares) as total_shares
@@ -61,8 +62,7 @@ export async function buildPortfolioSummary(db: DbExecutor, priceService: PriceS
     const currentValueGross = totalShares * currentPrice;
     // 淨現值 = 扣除預估賣出手續費＋證交稅（與券商 App「預估損益」一致）
     // ETF 證交稅 0.1%；一般股票 0.3%
-    const taxRate = stock?.market === 'ETF' ? 0.001 : 0.003;
-    const currentValue = calcNetValue(currentValueGross, brokerageRate, taxRate);
+    const currentValue = calcNetValue(currentValueGross, feeCfg, taxRateFor(feeCfg, stock?.market));
     const unrealizedPnl = currentValue - weightedCost;
     const unrealizedPnlPct = weightedCost > 0 ? (unrealizedPnl / weightedCost) * 100 : 0;
     const dayChange = totalShares * (quote?.changeAbs ?? 0);
