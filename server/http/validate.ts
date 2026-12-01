@@ -165,6 +165,8 @@ export const WRITABLE_SETTING_KEYS: readonly string[] = [
   'transaction_tax_rate',
   'color_up',
   'color_down',
+  'brokerage_discount',
+  'brokerage_min_fee',
 ];
 const SETTING_KEY_RE = /^[a-z0-9_]{1,64}$/;
 
@@ -185,6 +187,14 @@ export function settingValue(body: unknown, key?: string): string {
   if (b.value.length > 1000) throw bad('value 太長');
   if ((key === 'color_up' || key === 'color_down') && !/^#[0-9a-fA-F]{6}$/.test(b.value)) {
     throw bad('顏色格式必須是 #RRGGBB');
+  }
+  if (key === 'brokerage_discount') {
+    const n = Number(b.value);
+    if (b.value.trim() === '' || !Number.isFinite(n) || n < 0.01 || n > 1) throw bad('手續費折扣必須介於 0.01～1（例如 2.8 折填 0.28）');
+  }
+  if (key === 'brokerage_min_fee') {
+    const n = Number(b.value);
+    if (b.value.trim() === '' || !Number.isInteger(n) || n < 0 || n > 1000) throw bad('最低手續費必須是 0～1000 的整數');
   }
   return b.value;
 }
