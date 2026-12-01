@@ -138,3 +138,14 @@
 - 2026-12-01 22:45：使用者重貼 token（形狀檢查通過）後重新部署，Production 連上 Turso：錯誤密碼回 401「密碼錯誤」（initSchema＋登入限流寫入成功）。`vercelEntry.ts` 加了 `diagnoseTurso()`：DB 初始化失敗時以原始 HTTP 請求重打 Turso，把伺服器訊息與 token 形狀（長度／段數，不含內容）寫進日誌（libsql HTTP client 會丟掉非 JSON 錯誤內容，只剩「HTTP status 400」）。
 - 下一步（使用者操作）：桌面版「設定 → 匯出全部資料（JSON）」→ 網頁版登入 →「設定 → 匯入（JSON）」→ 對照總覽／持倉／交易紀錄。匯入檔上限約 4.4MB。
 - 資料搬移：使用者決定直接在網頁版重新建立資料（原資料在舊 Windows 單機版）。備案：若還找得到 Windows 版的 `stock-tracker.db`（含 -wal/-shm），可用 Mac 桌面版「匯入（JSON 或 .db）」讀進來 → 匯出 JSON → 網頁版匯入。
+
+## Google 帳號登入（2026-12-01 晚，取代密碼登入）
+- 使用者決定：只留 Google 登入；白名單只有使用者自己的 Gmail；Google Cloud 由 Claude 在 Chrome 建立。
+- 流程：`/api/auth/google/start` → Google（授權碼＋PKCE S256＋state＋nonce，只要 `openid email`，`prompt=select_account`）→ `/api/auth/google/callback` 用授權碼向 token endpoint 換 id_token，檢查 iss／aud／exp／nonce／email_verified，Email 必須在 `ALLOWED_GOOGLE_EMAILS` → 發 session cookie（`sub = google:<email>`，每次請求重查白名單，移出白名單立即失效）。OAuth 暫存 cookie `st_oauth`（SameSite=Lax、Path=/api/auth/google、10 分鐘）。callback 回一個同站頁面再跳首頁，讓 SameSite=Strict 的 session cookie 在下一次導覽就帶上。失敗導回 `/?login_error=<code>`。
+- 密碼登入保留在程式裡，但只有設了 `AUTH_PASSWORD_HASH` 才開放（本機開發與測試用）；正式環境已移除該變數。`/api/auth/config`（不需登入）回報可用的登入方式。
+- 環境變數（Production）：`SESSION_SECRET`、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、`ALLOWED_GOOGLE_EMAILS`、`PUBLIC_BASE_URL`（固定導回網址基底）、`TURSO_DATABASE_URL`、`TURSO_AUTH_TOKEN`。
+- Google Cloud：專案 `stock-tracker-web`；Google Auth Platform 外部、**測試**狀態、測試使用者只有使用者本人（等於 Google 端再一層白名單）；Web 用戶端導回網址：正式網址＋`http://localhost:5174/api/auth/google/callback`。測試狀態下 Google 會顯示「尚未驗證」提示，按繼續即可。
+- 設定腳本：`sh scripts/vercel-setup-prod-env.sh google`（ID＋密鑰）或 `google-secret`（只貼密鑰），含格式檢查。
+- 測試：`scripts/lib/web-api-suite.mts` 加 7 個 Google 測試（模擬 token endpoint：PKCE verifier 對 challenge、state／過期／取消、白名單外、未驗證 Email、aud／nonce／iss／exp 錯誤、換 token 失敗、白名單移除即失效、只留 Google），原始碼與打包版各 25/25。
+- 實測：使用者在正式網站用 Google 登入成功；移除 `AUTH_PASSWORD_HASH` 後 `/api/auth/config` = `{google:true,password:false}`、密碼登入 404。
+- 未清：Preview 環境還留著 Phase 3 驗證用的測試 `AUTH_PASSWORD_HASH`／`SESSION_SECRET`（Preview 受 Vercel Authentication 保護且沒接 DB）。

@@ -30,8 +30,8 @@ function fail(msg: string): never {
   process.exit(1);
 }
 
-if (!process.env.AUTH_PASSWORD_HASH || !process.env.SESSION_SECRET) {
-  fail('缺少 AUTH_PASSWORD_HASH / SESSION_SECRET。\n' +
+if (!process.env.SESSION_SECRET || !(process.env.AUTH_PASSWORD_HASH || process.env.GOOGLE_CLIENT_ID)) {
+  fail('缺少 SESSION_SECRET，以及 AUTH_PASSWORD_HASH 或 GOOGLE_CLIENT_ID 等 Google 設定。\n' +
     '  先執行：node --experimental-strip-types --no-warnings scripts/hash-password.mts > ~/stock-tracker-test/web/.env.web\n' +
     '  再加上 --env-file=$HOME/stock-tracker-test/web/.env.web 啟動。');
 }
@@ -63,7 +63,14 @@ const api = mods.createApiHandler({
     () => createLibsqlDb({ url: dbUrl, authToken: process.env.TURSO_AUTH_TOKEN }),
     () => new mods.YahooFinanceProvider(),
   ),
-  env: () => ({ passwordHash: process.env.AUTH_PASSWORD_HASH, sessionSecret: process.env.SESSION_SECRET }),
+  env: () => ({
+    sessionSecret: process.env.SESSION_SECRET,
+    passwordHash: process.env.AUTH_PASSWORD_HASH,
+    googleClientId: process.env.GOOGLE_CLIENT_ID,
+    googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
+    allowedGoogleEmails: process.env.ALLOWED_GOOGLE_EMAILS,
+    publicBaseUrl: process.env.PUBLIC_BASE_URL,
+  }),
   secureCookies: false, // http://127.0.0.1
 });
 

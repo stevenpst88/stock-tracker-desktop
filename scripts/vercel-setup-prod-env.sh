@@ -1,6 +1,7 @@
 #!/bin/sh
 # 設定網頁版「正式環境」的 Vercel 環境變數（需本機已登入 Vercel CLI，且在已 vercel link 的資料夾執行）。
 #   sh scripts/vercel-setup-prod-env.sh
+# 另有：`token`（只重設 Turso token）、`google`（設定 Google 登入的用戶端 ID 與密鑰）。
 # 會依序詢問：
 #   1. 登入密碼（不顯示）→ 產生 AUTH_PASSWORD_HASH 與新的 SESSION_SECRET
 #   2. Turso 資料庫 URL（libsql://...）與 token（不顯示）
@@ -65,6 +66,51 @@ ask_token() {
   fi
   set_env TURSO_AUTH_TOKEN "$DB_TOKEN"
 }
+
+read_hidden() {
+  if [ -t 0 ]; then
+    stty -echo
+    trap 'stty echo' EXIT INT TERM
+  fi
+  read -r HIDDEN_VALUE || HIDDEN_VALUE=""
+  if [ -t 0 ]; then stty echo; fi
+  echo >&2
+}
+
+# 設定 Google 登入用的 OAuth 用戶端：sh scripts/vercel-setup-prod-env.sh google
+#（google-secret：用戶端 ID 已設定，只問密鑰）
+if [ "${1:-}" = "google" ] || [ "${1:-}" = "google-secret" ]; then
+  GOOGLE_ID=""
+  if [ "$1" = "google" ]; then
+    printf 'Google 用戶端 ID（...apps.googleusercontent.com）：' >&2
+    read -r GOOGLE_ID || GOOGLE_ID=""
+    GOOGLE_ID=$(printf '%s' "$GOOGLE_ID" | tr -d '[:space:]')
+    case "$GOOGLE_ID" in
+      *.apps.googleusercontent.com) ;;
+      *) echo "格式不對：用戶端 ID 應該以 .apps.googleusercontent.com 結尾。" >&2; exit 1 ;;
+    esac
+  fi
+  printf 'Google 用戶端密鑰（Client secret，貼上後按 Enter，不會顯示）：' >&2
+  read_hidden
+  GOOGLE_SECRET=$(printf '%s' "$HIDDEN_VALUE" | tr -d '[:space:]')
+  case "$GOOGLE_SECRET" in
+    GOCSPX-*) echo "密鑰格式看起來正確（長度 ${#GOOGLE_SECRET}）。" >&2 ;;
+    *.apps.googleusercontent.com) echo "這是用戶端 ID，不是密鑰。請複製「用戶端密鑰」那一欄。" >&2; exit 1 ;;
+    '') echo "沒有輸入密鑰，已中止。" >&2; exit 1 ;;
+    *) echo "格式不對：Google 用戶端密鑰通常以 GOCSPX- 開頭（長度 ${#GOOGLE_SECRET}）。請重新複製。" >&2; exit 1 ;;
+  esac
+  if [ -z "$GOOGLE_ID" ]; then
+    :
+  elif [ "${DRY_RUN:-0}" = "1" ]; then
+    echo "[dry-run] 會設定 GOOGLE_CLIENT_ID（production，Config）" >&2
+  else
+    printf '%s' "$GOOGLE_ID" | npx --yes vercel env add GOOGLE_CLIENT_ID production --no-sensitive --force --scope "$SCOPE" >/dev/null
+    echo "已設定 GOOGLE_CLIENT_ID（production）" >&2
+  fi
+  set_env GOOGLE_CLIENT_SECRET "$GOOGLE_SECRET"
+  echo "完成。" >&2
+  exit 0
+fi
 
 # 只重設 token：sh scripts/vercel-setup-prod-env.sh token
 if [ "${1:-}" = "token" ]; then

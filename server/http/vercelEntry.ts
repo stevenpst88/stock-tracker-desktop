@@ -45,7 +45,14 @@ const getContext: typeof baseContext = () => baseContext().catch(async e => {
 
 const handler = createApiHandler({
   getContext,
-  env: () => ({ passwordHash: process.env.AUTH_PASSWORD_HASH, sessionSecret: process.env.SESSION_SECRET }),
+  env: () => ({
+    sessionSecret: process.env.SESSION_SECRET,
+    passwordHash: process.env.AUTH_PASSWORD_HASH,
+    googleClientId: process.env.GOOGLE_CLIENT_ID,
+    googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
+    allowedGoogleEmails: process.env.ALLOWED_GOOGLE_EMAILS,
+    publicBaseUrl: process.env.PUBLIC_BASE_URL,
+  }),
   secureCookies: true,
 });
 

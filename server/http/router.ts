@@ -16,9 +16,14 @@ import { runRulesCheck } from '../services/rules.ts';
 import { getSetting, setSetting } from '../services/settings.ts';
 import { buildExportJson, defaultExportFileName, importTables, parseExportJson } from '../services/dataPortability.ts';
 import {
-  SESSION_COOKIE, clearSessionCookie, createSessionToken, isValidPasswordHash, parseCookies, sessionCookie,
-  verifyPassword, verifySessionToken, MIN_SECRET_LENGTH,
+  SESSION_COOKIE, clearSessionCookie, createSessionToken, isValidPasswordHash, parseCookies, passwordFingerprint,
+  readSessionToken, sessionCookie, verifyPassword, MIN_SECRET_LENGTH,
 } from './auth.ts';
+import type { SessionPayload } from './auth.ts';
+import {
+  GoogleLoginError, OAUTH_COOKIE, beginGoogleLogin, finishGoogleLogin, isAllowedEmail, oauthCookie, parseAllowedEmails,
+} from './google.ts';
+import type { GoogleConfig } from './google.ts';
 import {
   DEFAULT_LOGIN_LIMITS, clearLoginFailures, getImportBackup, listImportBackups, loginBlockedForMs, loginOverLimit,
   recordLoginAttempt, removeLoginAttempt, saveImportBackup,
@@ -32,16 +37,31 @@ export interface ApiContext {
   priceService: PriceService;
 }
 
+export interface AuthEnv {
+  /** SESSION_SECRET（必填，≥32 字元） */
+  sessionSecret?: string;
+  /** AUTH_PASSWORD_HASH：設了才開放密碼登入 */
+  passwordHash?: string;
+  /** GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET / ALLOWED_GOOGLE_EMAILS：三者都有才開放 Google 登入 */
+  googleClientId?: string;
+  googleClientSecret?: string;
+  allowedGoogleEmails?: string;
+  /** PUBLIC_BASE_URL：Google 導回網址的基底（例如 https://example.vercel.app）；沒設就用請求的 Host */
+  publicBaseUrl?: string;
+}
+
 export interface ApiOptions {
   /** 取得已初始化（initSchema + ensureWebTables）的 DB 與價格服務；第一次呼叫時才建立 */
   getContext: () => Promise<ApiContext>;
-  /** AUTH_PASSWORD_HASH / SESSION_SECRET；每次請求讀取，方便測試 */
-  env: () => { passwordHash?: string; sessionSecret?: string };
+  /** 登入相關環境變數；每次請求讀取，方便測試 */
+  env: () => AuthEnv;
   /** cookie 加 Secure（正式環境 true；本機 http 開發 false） */
   secureCookies: boolean;
   loginLimits?: LoginLimits;
   now?: () => number;
   log?: (msg: string, err?: unknown) => void;
+  /** 測試用：取代呼叫 Google token endpoint 的 fetch */
+  fetchImpl?: typeof fetch;
 }
 
 /** 前端每個請求都帶這個標頭；跨站表單／<img> 無法帶自訂標頭 → 擋 CSRF */
@@ -59,14 +79,18 @@ interface Req {
   path: string[];
   query: URLSearchParams;
   raw: IncomingMessage;
+  session: SessionPayload;
   ctx: () => Promise<ApiContext>;
   body: () => Promise<unknown>;
   text: (limit: number) => Promise<string>;
 }
 
+type Headers = Record<string, string | string[]>;
 type Reply =
-  | { kind: 'json'; status?: number; data: unknown; headers?: Record<string, string> }
-  | { kind: 'empty'; status?: number; headers?: Record<string, string> }
+  | { kind: 'json'; status?: number; data: unknown; headers?: Headers }
+  | { kind: 'empty'; status?: number; headers?: Headers }
+  | { kind: 'redirect'; location: string; headers?: Headers }
+  | { kind: 'html'; status?: number; body: string; headers?: Headers }
   | { kind: 'download'; filename: string; body: string };
 
 interface Route {
@@ -126,7 +150,10 @@ function buildRoutes(opts: ApiOptions): Route[] {
 
   return [
     // --- Session ---
-    r('GET', 'me', async () => json({ ok: true })),
+    r('GET', 'me', async req => json({
+      ok: true,
+      user: req.session.sub.startsWith('google:') ? req.session.sub.slice('google:'.length) : '密碼登入',
+    })),
     r('POST', 'logout', async () => ({
       kind: 'empty', status: 204, headers: { 'Set-Cookie': clearSessionCookie(opts.secureCookies) },
     })),
@@ -274,7 +301,18 @@ function send(res: ServerResponse, reply: Reply): void {
     return;
   }
   for (const [k, val] of Object.entries(reply.headers ?? {})) res.setHeader(k, val);
+  if (reply.kind === 'redirect') {
+    res.statusCode = 302;
+    res.setHeader('Location', reply.location);
+    res.end();
+    return;
+  }
   res.statusCode = reply.status ?? 200;
+  if (reply.kind === 'html') {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.end(reply.body);
+    return;
+  }
   if (reply.kind === 'empty') {
     res.end();
     return;
@@ -283,7 +321,7 @@ function send(res: ServerResponse, reply: Reply): void {
   res.end(JSON.stringify(reply.data ?? null));
 }
 
-const errorReply = (status: number, error: string, headers?: Record<string, string>): Reply =>
+const errorReply = (status: number, error: string, headers?: Headers): Reply =>
   ({ kind: 'json', status, data: { error }, headers });
 
 export function createApiHandler(opts: ApiOptions) {
@@ -292,16 +330,85 @@ export function createApiHandler(opts: ApiOptions) {
   const now = () => (opts.now ? opts.now() : Date.now());
   const limits = opts.loginLimits ?? DEFAULT_LOGIN_LIMITS;
 
-  /** 設定是否齊全（缺了就拒絕所有登入與 API，避免誤以為有保護） */
-  function authConfig(): { passwordHash: string; sessionSecret: string } | null {
-    const { passwordHash, sessionSecret } = opts.env();
-    if (!isValidPasswordHash(passwordHash) || !sessionSecret || sessionSecret.length < MIN_SECRET_LENGTH) return null;
-    return { passwordHash, sessionSecret };
+  interface AuthConfig {
+    sessionSecret: string;
+    passwordHash: string | null;
+    google: GoogleConfig | null;
+    publicBaseUrl: string | null;
+  }
+
+  /** 設定是否齊全（缺 SESSION_SECRET 或兩種登入方式都沒設 → 拒絕所有 API，避免誤以為有保護） */
+  function authConfig(): AuthConfig | null {
+    const e = opts.env();
+    if (!e.sessionSecret || e.sessionSecret.length < MIN_SECRET_LENGTH) return null;
+    const passwordHash = isValidPasswordHash(e.passwordHash) ? e.passwordHash : null;
+    const allowedEmails = parseAllowedEmails(e.allowedGoogleEmails);
+    const google = e.googleClientId && e.googleClientSecret && allowedEmails.length > 0
+      ? { clientId: e.googleClientId, clientSecret: e.googleClientSecret, allowedEmails }
+      : null;
+    if (!passwordHash && !google) return null;
+    return { sessionSecret: e.sessionSecret, passwordHash, google, publicBaseUrl: e.publicBaseUrl?.replace(/\/+$/, '') || null };
+  }
+  const NOT_CONFIGURED = '伺服器尚未設定登入（SESSION_SECRET，以及 Google 或密碼登入的環境變數）';
+
+  /** session 是否仍有效：密碼沒換、Email 仍在白名單 */
+  function sessionStillValid(cfg: AuthConfig, s: SessionPayload): boolean {
+    if (s.sub === 'password') return !!cfg.passwordHash && s.pv === passwordFingerprint(cfg.passwordHash);
+    if (s.sub.startsWith('google:')) return !!cfg.google && isAllowedEmail(cfg.google, s.sub.slice('google:'.length));
+    return false;
+  }
+
+  function googleRedirectUri(cfg: AuthConfig, req: IncomingMessage): string {
+    if (cfg.publicBaseUrl) return `${cfg.publicBaseUrl}/api/auth/google/callback`;
+    const pick = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)?.split(',')[0]?.trim();
+    const host = pick(req.headers['x-forwarded-host']) || pick(req.headers.host) || 'localhost';
+    const proto = pick(req.headers['x-forwarded-proto']) || (opts.secureCookies ? 'https' : 'http');
+    return `${proto}://${host}/api/auth/google/callback`;
+  }
+
+  function googleStart(req: IncomingMessage): Reply {
+    const cfg = authConfig();
+    if (!cfg?.google) return errorReply(404, 'Google 登入未啟用');
+    const { url, cookieValue } = beginGoogleLogin(cfg.google, googleRedirectUri(cfg, req), cfg.sessionSecret, now());
+    return { kind: 'redirect', location: url, headers: { 'Set-Cookie': oauthCookie(cookieValue, opts.secureCookies) } };
+  }
+
+  async function googleCallback(req: IncomingMessage, query: URLSearchParams): Promise<Reply> {
+    const cfg = authConfig();
+    if (!cfg?.google) return errorReply(404, 'Google 登入未啟用');
+    const clearOauth = oauthCookie('', opts.secureCookies, 0);
+    try {
+      const email = await finishGoogleLogin({
+        cfg: cfg.google,
+        redirectUri: googleRedirectUri(cfg, req),
+        secret: cfg.sessionSecret,
+        query,
+        cookieValue: parseCookies(req.headers.cookie)[OAUTH_COOKIE],
+        nowMs: now(),
+        fetchImpl: opts.fetchImpl,
+      });
+      const token = createSessionToken(cfg.sessionSecret, `google:${email}`, '', now());
+      // 用一個同站頁面再跳回首頁：從 Google 跨站導回的這次導覽不會帶 SameSite=Strict cookie，
+      // 由本站頁面發起的下一次導覽才會。
+      return {
+        kind: 'html',
+        status: 200,
+        headers: { 'Set-Cookie': [sessionCookie(token, opts.secureCookies), clearOauth] },
+        body: '<!doctype html><meta charset="utf-8"><title>登入中</title>'
+          + '<meta http-equiv="refresh" content="0;url=/"><script>location.replace("/")</script>'
+          + '<p>登入成功，<a href="/">回到首頁</a></p>',
+      };
+    } catch (e) {
+      const code = e instanceof GoogleLoginError ? e.code : 'exchange';
+      log(`Google 登入失敗（${code}）`, e instanceof Error ? e.message : e);
+      return { kind: 'redirect', location: `/?login_error=${code}`, headers: { 'Set-Cookie': clearOauth } };
+    }
   }
 
   async function login(raw: IncomingMessage): Promise<Reply> {
     const cfg = authConfig();
-    if (!cfg) return errorReply(500, '伺服器尚未設定登入（AUTH_PASSWORD_HASH / SESSION_SECRET）');
+    if (!cfg) return errorReply(500, NOT_CONFIGURED);
+    if (!cfg.passwordHash) return errorReply(404, '密碼登入未啟用，請使用 Google 帳號登入');
     let password: string;
     try {
       const b = v.obj(JSON.parse(await readBody(raw, 4096) || '{}'));
@@ -331,7 +438,7 @@ export function createApiHandler(opts: ApiOptions) {
       return errorReply(401, '密碼錯誤');
     }
     await clearLoginFailures(db, ip);
-    const token = createSessionToken(cfg.sessionSecret, cfg.passwordHash, t);
+    const token = createSessionToken(cfg.sessionSecret, 'password', passwordFingerprint(cfg.passwordHash), t);
     return { kind: 'json', status: 200, data: { ok: true }, headers: { 'Set-Cookie': sessionCookie(token, opts.secureCookies) } };
   }
 
@@ -354,16 +461,27 @@ export function createApiHandler(opts: ApiOptions) {
         return send(res, errorReply(403, '缺少必要的請求標頭'));
       }
 
-      if (path.length === 1 && path[0] === 'login') {
+      // ── 不需登入的路由：登入方式、密碼登入、Google 登入 ──
+      const p = path.join('/');
+      if (p === 'login') {
         if (method !== 'POST') return send(res, errorReply(405, 'Method Not Allowed'));
         return send(res, await login(req));
+      }
+      if (p === 'auth/config' || p === 'auth/google/start' || p === 'auth/google/callback') {
+        if (method !== 'GET') return send(res, errorReply(405, 'Method Not Allowed'));
+        if (p === 'auth/config') {
+          const c = authConfig();
+          return send(res, json({ google: !!c?.google, password: !!c?.passwordHash }));
+        }
+        if (p === 'auth/google/start') return send(res, googleStart(req));
+        return send(res, await googleCallback(req, url.searchParams));
       }
 
       // 其餘所有 API：伺服器端驗證 session
       const cfg = authConfig();
-      if (!cfg) return send(res, errorReply(500, '伺服器尚未設定登入（AUTH_PASSWORD_HASH / SESSION_SECRET）'));
-      const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
-      if (!verifySessionToken(token, cfg.sessionSecret, cfg.passwordHash, now())) {
+      if (!cfg) return send(res, errorReply(500, NOT_CONFIGURED));
+      const session = readSessionToken(parseCookies(req.headers.cookie)[SESSION_COOKIE], cfg.sessionSecret, now());
+      if (!session || !sessionStillValid(cfg, session)) {
         return send(res, errorReply(401, '請先登入'));
       }
 
@@ -383,6 +501,7 @@ export function createApiHandler(opts: ApiOptions) {
         path,
         query: url.searchParams,
         raw: req,
+        session,
         ctx: opts.getContext,
         text: limit => readBody(req, limit),
         body: () => {
