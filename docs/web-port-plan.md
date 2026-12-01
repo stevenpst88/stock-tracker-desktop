@@ -83,8 +83,41 @@
 - `server/db/`：`types.ts`（async `Db`：all/get/run/exec/transaction/close）、`sqliteAdapter.ts`（桌面，DatabaseSync 包 Promise，交易用程序內 mutex＋`BEGIN IMMEDIATE`，交易中外層查詢會等）、`libsqlAdapter.ts`（網頁，`client.transaction('write')`，程序內排隊＋SQLITE_BUSY 整筆重試）、`migrate.ts`（schema＋v2–v5 遷移，async、交易內再檢查旗標）、`schema.ts`。
 - `server/services/`：settings、stocks、prices（PriceService 改吃 Db）、fifo、transactions（add/update/delete/calc-fees/importDividends）、portfolio（summary＋history）、dividends（sync 預覽）、rules、dataPortability（匯出入核心）。`server/providers/` 從 electron 搬來。
 - `electron/ipc/handlers.ts` 1395→977 行：非雷達 handler 都是一行呼叫 service；雷達／AI 仍用同步 `getDb()`（AI_REC_SAVE 的 BEGIN 改走 `db.transaction`）。`electron/services/dataPortability.ts` 只剩桌面專屬（寫檔、讀 .db、VACUUM INTO 備份）。
-- 規則：`server/` import 一律帶 `.ts`、型別用 `import type`（tsconfig 開 `allowImportingTsExtensions`），讓 `node --experimental-strip-types` 直接跑測試；service 不依賴外鍵／ON DELETE CASCADE（Turso 預設不強制外鍵）。
+- 規則：`server/` import 一律帶 `.ts`、型別用 `import type`（tsconfig 開 `allowImportingTsExtensions`），讓 `node --experimental-strip-types` 直接跑測試；service 不依賴外鍵／ON DELETE CASCADE。（更正，Phase 2：@libsql/client 連線預設 `foreign_keys = ON`，網頁版**會**強制外鍵，見下方 Phase 2 結果。）
 - 刻意的行為差異：刪除仍有交易的股票、刪除已部分賣出的買入 → 明確錯誤訊息（原本是 SQLite 外鍵錯誤）。FIFO 扣庫存 UPDATE 帶「剩餘量足夠」條件（第二道防線）。
 - 測試：`scripts/test-db-core.mts`（16 個，含並發賣出、worker_threads 模擬兩個 instance、libsql→sqlite 匯出入），既有 test-data-portability（改 async）、test-rules 全過；`npm run lint` 過；Node 22 桌面 smoke test（假資料 userData）IPC 與 UI 正常、重啟不重跑遷移。
 - 注意：libsql 本機 `file:` 驅動是同步的，同一執行緒兩個 client 搶寫入鎖會互卡到 busy timeout；多 instance 測試要用 worker_threads。`:memory:` 不可用。
 - Phase 2 待辦提醒：網頁端要 `createLibsqlDb({ url, authToken })` ＋ `initSchema(db)`（冷啟動只多一次 SELECT）；`.db` 匯入與 VACUUM 備份是桌面專屬。
+
+## Phase 2 結果（2026-12-01，分支 claude/brave-fermat-a32581，未部署）
+### 架構
+- **單一 Vercel function**（Hobby 有 function 數量上限；共用冷啟動與 DB 連線）。用 Build Output API：`npm run build:web`（`scripts/build-web.mts`）→
+  - `.vercel/output/static/`：Vite 建置的前端
+  - `.vercel/output/functions/api.func/index.mjs`：rolldown 把 `server/http/vercelEntry.ts` 打包成單檔（nodejs22.x、hnd1、maxDuration 60、`shouldAddHelpers: false`）；`@libsql/client` 換成 `@libsql/client/http`（純 HTTP，不需 native 模組）
+  - `config.json`：`/api/(.*)` → `/api?__path=$1`
+  - `vercel.json`：`framework: null`、build `npm run build:web`、install `ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci`
+- `server/http/`：`router.ts`（路由表：驗證參數 → 呼叫 service）、`validate.ts`、`auth.ts`、`webTables.ts`（網頁專屬表，底線開頭 → 不進匯出入）、`context.ts`（每個 instance 只 init 一次 DB）、`vercelEntry.ts`。
+- API：`stocks`（GET/POST、DELETE `:code`、PATCH `:code/meta`）、`transactions`（GET 篩選、POST、PUT/DELETE `:id`、POST `calc-fees`）、`portfolio/{summary,history,realized,yearly}`、`prices/{:code,batch,history,invalidate,market-context}`、`settings/:key`（GET；PUT 只允許白名單 key）、`dividends/{sync,import}`、`rules/check`、`data/export`（下載）、`data/import`（上傳 JSON，≤4.4MB）、`data/backups[/:id]`、`login`、`logout`、`me`。
+### 登入與安全
+- 單一使用者：`AUTH_PASSWORD_HASH`（scrypt，`npm run web:hash-password` 產生，同時給一組 `SESSION_SECRET`）。
+- Session：HMAC-SHA256 簽章 cookie `st_session`（HttpOnly、SameSite=Strict、Secure、7 天），內含密碼雜湊指紋 → 換密碼即全部登出。
+- 除 `/api/login` 外所有 `/api/*` 都在伺服器端驗證 cookie（含 `/api/logout`）；env 缺或 secret < 32 字 → 500，不放行。
+- CSRF：非 GET 請求必須帶 `X-Requested-With: stock-tracker`。
+- 限流（存在 DB `_web_login_attempts`）：同 IP 15 分鐘 5 次、全域 15 分鐘 20 次；先記錄再驗證密碼，並發也不會超過；被擋時不驗密碼、回 429＋Retry-After。
+- 匯入前自動備份目前資料到 `_web_import_backups`（保留 3 份），匯入結果附下載連結。
+### 前端
+- `src/api/httpClient.ts`（與 `window.electronAPI` 同形狀）、`src/api/index.ts`：`api = window.electronAPI ?? httpClient`、`isWeb`；畫面改用 `api.`。
+- 網頁版：登入頁（`AuthGate`，任何 401 都回登入頁）、側欄隱藏雷達＋登出鈕、`/radar` 顯示「僅桌面版」、設定頁匯出入文案與備份連結。
+- 戰備現金：`reserve_cash_twd` 存 DB settings（桌面／網頁共用），舊 localStorage `reserve-cash` 第一次開分析視窗時自動搬入；輸入 500ms 防抖寫入。
+- `usePortfolio`：5 分鐘輪詢、只在頁面可見時；切回前景且超過 60 秒立即刷新。
+### 修掉的共用核心 bug（網頁匯入）
+1. libsql 連線預設強制外鍵、交易中關不掉 → `foreignKeysOff` 在 libsql 改用 `PRAGMA defer_foreign_keys = ON`；部分匯入造成不一致 → COMMIT 失敗、整筆還原並提示。
+2. `defer_foreign_keys` 不會擋 `ON DELETE CASCADE` → 原本「逐表清空＋寫入」會在清 `transactions` 時把剛寫入的 `fifo_lots`/`realized_pnl` 刪掉（回報成功但持股消失）。`importTables` 改成「先全部清空、再全部寫入」（桌面版行為不變）。
+### 驗證
+- `npm run lint`、`npm test`（5 支：data-portability 9、db-core 16、rules 13、**web-api 18**、**web-bundle 18**）全過。web-api 用本機 `file:` libsql＋假價格；web-bundle 先建置再對打包後的 function 跑同一套測試。另以打包後的 Yahoo provider 實打 2330／0050／大盤成功。
+- 本機網頁版：`npm run web:dev`（Vite＋原始碼 API）或 `npm run build:web && npm run web:preview`（建置結果＋打包 function，模擬 Vercel 路由）；env 檔用 `--env-file`，DB 預設 `file:~/stock-tracker-test/web/dev.db`，非 `file:` 需加 `--allow-remote`。以假資料走過：登入（錯／對）、新增交易、總覽、分類＋現金、規則數字、匯出、匯入（含備份下載）、登出後 API 全 401。
+- 桌面版 smoke（假資料 userData）：無登入頁、雷達在、IPC 正常、reserve-cash 搬移與儲存正常；預設 dev DB checksum 未變。
+### Phase 3 要先確認（未驗證）
+- Vercel 是否直接採用建置產生的 `.vercel/output`（Build Output API）、`.vc-config.json` 的 `regions`、`dest` 帶查詢字串的行為 → 先部署 Preview 驗證。
+- Vercel 專案 Node 版本設 22（建置腳本用 `--experimental-strip-types`）。
+- 匯入檔上限約 4.4MB（Vercel 請求上限 4.5MB）；真實資料若含大量雷達快取可能超過 → 屆時評估匯出時排除快取表或分段上傳。

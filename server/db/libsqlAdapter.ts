@@ -2,7 +2,9 @@
 // - 一般查詢直接 client.execute
 // - 交易用 client.transaction('write')（BEGIN IMMEDIATE），同一個 Db 物件上的交易在程序內排隊；
 //   跨程序／跨 serverless instance 的寫入由資料庫端序列化，遇到 SQLITE_BUSY 會整筆重試。
-// - Turso / libsql 預設不強制外鍵；共用的 service 不得依賴 ON DELETE CASCADE。
+// - @libsql/client 連線預設 PRAGMA foreign_keys = ON（本機 file: 實測如此；Turso 也應視為會強制），
+//   共用的 service 不得依賴 ON DELETE CASCADE。交易中無法關閉外鍵，foreignKeysOff 改用
+//   PRAGMA defer_foreign_keys（延到 COMMIT 才檢查；整批取代後仍不一致 → COMMIT 失敗並整筆還原）。
 // 注意（本機 file: DB，只用於測試）：
 // - 請用 `file:` URL，不要用 `:memory:`（in-memory DB 只存在於單一連線）。
 // - 本機驅動是同步的，busy 等待會卡住整條 JS 執行緒；同一執行緒內兩個 client 搶寫入鎖會互卡到 timeout。
@@ -79,12 +81,13 @@ export function createLibsqlDb(source: Client | Config): LibsqlDb {
     client,
     ...base,
 
-    transaction<T>(fn: (tx: DbExecutor) => Promise<T>, _opts: TransactionOptions = {}): Promise<T> {
+    transaction<T>(fn: (tx: DbExecutor) => Promise<T>, opts: TransactionOptions = {}): Promise<T> {
       return mutex.runExclusive(async () => {
         for (let attempt = 0; ; attempt++) {
           let tx: Transaction | null = null;
           try {
             tx = await client.transaction('write');
+            if (opts.foreignKeysOff) await tx.execute('PRAGMA defer_foreign_keys = ON');
             const result = await fn(executor(tx));
             await tx.commit();
             return result;

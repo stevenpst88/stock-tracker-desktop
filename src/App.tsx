@@ -7,9 +7,13 @@ import Analysis from './screens/Analysis';
 import Radar from './screens/Radar';
 import Rules from './screens/Rules';
 import Settings from './screens/Settings';
+import AuthGate from './components/AuthGate';
+import DesktopOnly from './components/DesktopOnly';
+import { isWeb } from './api';
 
 export default function App() {
   return (
+    <AuthGate>
     <HashRouter>
       <div className="flex flex-col h-screen bg-slate-950 text-slate-100 overflow-hidden">
 
@@ -18,9 +22,9 @@ export default function App() {
           className="h-11 shrink-0 flex items-center bg-slate-900 border-b border-slate-800/60"
           style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
         >
-          {/* 左側留 80px 給紅黃綠按鈕 */}
+          {/* 桌面版左側留 80px 給紅黃綠按鈕 */}
           <span
-            className="pl-20 text-xs font-semibold text-slate-500 tracking-widest uppercase select-none"
+            className={`${isWeb ? 'pl-5' : 'pl-20'} text-xs font-semibold text-slate-500 tracking-widest uppercase select-none`}
           >
             Stock Tracker
           </span>
@@ -35,7 +39,7 @@ export default function App() {
               <Route path="/holdings" element={<Holdings />} />
               <Route path="/transactions" element={<Transactions />} />
               <Route path="/analysis" element={<Analysis />} />
-              <Route path="/radar" element={<Radar />} />
+              <Route path="/radar" element={isWeb ? <DesktopOnly feature="雷達" /> : <Radar />} />
               <Route path="/rules" element={<Rules />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="*" element={<Navigate to="/" replace />} />
@@ -45,5 +49,6 @@ export default function App() {
 
       </div>
     </HashRouter>
+    </AuthGate>
   );
 }

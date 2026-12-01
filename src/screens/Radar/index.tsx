@@ -10,6 +10,7 @@ import {
 } from './logic';
 import AnalysisModal from './AnalysisModal';
 import StockDetailModal from './StockDetailModal';
+import { api } from '../../api';
 
 type MarketType = 'TWSE' | 'OTC' | 'ETF';
 
@@ -48,7 +49,7 @@ export default function Radar() {
   // Load list from DB
   const loadStocks = useCallback(async () => {
     try {
-      const list = await window.electronAPI.radar.list() as RadarStock[];
+      const list = await api.radar.list() as RadarStock[];
       setStocks(list);
       return list;
     } catch (e) {
@@ -62,7 +63,7 @@ export default function Radar() {
     if (list.length === 0) return;
     try {
       const codes = list.map(s => s.stockCode);
-      const raw = await window.electronAPI.prices.getBatch(codes) as Record<string, {
+      const raw = await api.prices.getBatch(codes) as Record<string, {
         price: number; changePct: number; changeAbs: number;
       }>;
       const map: Record<string, PriceInfo> = {};
@@ -77,7 +78,7 @@ export default function Radar() {
   // 從快取讀融資融券（不打網路）
   const loadMargin = useCallback(async () => {
     try {
-      const m = await window.electronAPI.radar.marginCache() as Record<string, MarginData>;
+      const m = await api.radar.marginCache() as Record<string, MarginData>;
       setMarginMap(m);
     } catch { /* ignore */ }
   }, []);
@@ -85,7 +86,7 @@ export default function Radar() {
   // 讀基本面（讀快取 + 7 天舊的會自動背景刷新）
   const loadFundamental = useCallback(async () => {
     try {
-      const f = await window.electronAPI.radar.fundamental() as Record<string, FundamentalData>;
+      const f = await api.radar.fundamental() as Record<string, FundamentalData>;
       setFundMap(f);
     } catch { /* ignore */ }
   }, []);
@@ -93,14 +94,14 @@ export default function Radar() {
   // 讀歷史回測（讀快取 + 24h 舊的會自動重算）
   const loadBacktest = useCallback(async () => {
     try {
-      const b = await window.electronAPI.radar.backtest() as Record<string, BacktestResult>;
+      const b = await api.radar.backtest() as Record<string, BacktestResult>;
       setBacktestMap(b);
     } catch { /* ignore */ }
   }, []);
 
   const loadTrends = useCallback(async () => {
     try {
-      const t = await window.electronAPI.radar.instTrends() as Record<string, InstTrend>;
+      const t = await api.radar.instTrends() as Record<string, InstTrend>;
       setTrendMap(t);
     } catch { /* ignore */ }
   }, []);
@@ -108,7 +109,7 @@ export default function Radar() {
   // 載入持倉資訊（平均成本 + 總股數）；用於距成本 / 今日盈虧$計算
   const loadHoldings = useCallback(async () => {
     try {
-      const summary = await window.electronAPI.portfolio.summary() as
+      const summary = await api.portfolio.summary() as
         { holdings: { stockCode: string; avgCostPerShare: number; totalShares: number }[] };
       const m: Record<string, HoldingInfo> = {};
       for (const h of summary.holdings) {
@@ -122,11 +123,11 @@ export default function Radar() {
     (async () => {
       setLoading(true);
       // 自動將持倉個股（非 ETF）同步進雷達
-      try { await window.electronAPI.radar.syncHoldings(); } catch { /* ignore */ }
+      try { await api.radar.syncHoldings(); } catch { /* ignore */ }
       const list = await loadStocks();
       // 載入上次快取的法人資料（讓使用者不用每次重新抓取）
       try {
-        const cached = await window.electronAPI.radar.instCache() as Record<string, InstData>;
+        const cached = await api.radar.instCache() as Record<string, InstData>;
         if (Object.keys(cached).length > 0) {
           setInstMap(cached);
           const firstEntry = Object.values(cached)[0];
@@ -149,7 +150,7 @@ export default function Radar() {
     setFetchingInst(true);
     try {
       const today = new Date().toISOString().slice(0, 10);
-      const raw = await window.electronAPI.radar.fetchInst(today) as Record<string, InstData>;
+      const raw = await api.radar.fetchInst(today) as Record<string, InstData>;
       setInstMap(raw);
       const firstEntry = Object.values(raw)[0];
       setInstDate(firstEntry?.date ?? null);
@@ -167,7 +168,7 @@ export default function Radar() {
   const handleFetchTech = async () => {
     setFetchingTech(true);
     try {
-      const t = await window.electronAPI.radar.tech() as Record<string, TechData>;
+      const t = await api.radar.tech() as Record<string, TechData>;
       setTechMap(t);
     } catch (e) {
       setError(`技術線型更新失敗：${e}`);
@@ -183,23 +184,23 @@ export default function Radar() {
 
   // ── Toggle holding ──
   const handleToggleHolding = async (id: number) => {
-    await window.electronAPI.radar.toggleHolding(id);
+    await api.radar.toggleHolding(id);
     setStocks(prev => prev.map(s => s.id === id ? { ...s, isHolding: !s.isHolding } : s));
   };
 
   // ── Delete ──
   const handleDelete = async (id: number) => {
     if (!confirm('確定要從雷達清單移除？')) return;
-    await window.electronAPI.radar.delete(id);
+    await api.radar.delete(id);
     setStocks(prev => prev.filter(s => s.id !== id));
   };
 
   // ── Add / Save ──
   const handleSave = async (input: AddRadarInput, id?: number) => {
     if (id !== undefined) {
-      await window.electronAPI.radar.update(id, input);
+      await api.radar.update(id, input);
     } else {
-      await window.electronAPI.radar.add(input);
+      await api.radar.add(input);
     }
     const list = await loadStocks();
     await fetchPrices(list);

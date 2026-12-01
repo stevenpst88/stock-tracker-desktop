@@ -3,6 +3,7 @@ import Modal from '../../components/Modal';
 import CurrencyDisplay, { formatTWD } from '../../components/CurrencyDisplay';
 import type { Transaction, Stock, AddTransactionInput, TxnType, DividendSyncItem } from '../../../shared/types';
 import clsx from 'clsx';
+import { api } from '../../api';
 
 const TYPE_LABELS: Record<TxnType, string> = { BUY: '買入', SELL: '賣出', DIVIDEND: '配息' };
 const TYPE_COLORS: Record<TxnType, string> = {
@@ -25,7 +26,7 @@ export default function Transactions() {
 
   const loadTxns = useCallback(async () => {
     setLoading(true);
-    const result = await window.electronAPI.transactions.list({
+    const result = await api.transactions.list({
       stockCode: filterCode || undefined,
       type: (filterType as TxnType) || undefined,
     });
@@ -34,14 +35,14 @@ export default function Transactions() {
   }, [filterCode, filterType]);
 
   useEffect(() => {
-    window.electronAPI.stocks.list().then(setStocks);
+    api.stocks.list().then(setStocks);
   }, []);
 
   useEffect(() => { loadTxns(); }, [loadTxns]);
 
   async function handleDelete(id: number) {
     if (!confirm('確定刪除此筆交易？此操作無法復原。')) return;
-    await window.electronAPI.transactions.delete(id);
+    await api.transactions.delete(id);
     loadTxns();
   }
 
@@ -214,7 +215,7 @@ function TransactionForm({ stocks, editingTxn, onClose, onSaved }: {
     const s = Number(shares);
     const p = Number(price);
     if (!s || !p) return;
-    const fees = await window.electronAPI.transactions.calcFees({ type, shares: s, pricePerShare: p, stockCode: stockCode || undefined });
+    const fees = await api.transactions.calcFees({ type, shares: s, pricePerShare: p, stockCode: stockCode || undefined });
     setBrokerageFee(String(fees.brokerageFee));
     setTax(String(fees.transactionTax));
   }
@@ -228,7 +229,7 @@ function TransactionForm({ stocks, editingTxn, onClose, onSaved }: {
     setError('');
     try {
       if (!isEdit && isNewStock && newStockName) {
-        await window.electronAPI.stocks.add({ code: stockCode, name: newStockName, market: newStockMarket });
+        await api.stocks.add({ code: stockCode, name: newStockName, market: newStockMarket });
       }
       const input: AddTransactionInput = {
         stockCode,
@@ -242,9 +243,9 @@ function TransactionForm({ stocks, editingTxn, onClose, onSaved }: {
       };
 
       if (isEdit && editingTxn) {
-        await window.electronAPI.transactions.update(editingTxn.id, input);
+        await api.transactions.update(editingTxn.id, input);
       } else {
-        await window.electronAPI.transactions.add(input);
+        await api.transactions.add(input);
       }
       onSaved();
     } catch (e) {
@@ -445,7 +446,7 @@ function DividendSyncModal({ onClose, onImported }: {
   const [importedCount, setImportedCount] = useState(0);
 
   useEffect(() => {
-    window.electronAPI.dividends.sync()
+    api.dividends.sync()
       .then((result: DividendSyncItem[]) => {
         setItems(result);
         // 預設全選
@@ -468,7 +469,7 @@ function DividendSyncModal({ onClose, onImported }: {
     if (toImport.length === 0) { onClose(); return; }
     setPhase('importing');
     try {
-      const { imported } = await window.electronAPI.dividends.import(toImport) as { imported: number };
+      const { imported } = await api.dividends.import(toImport) as { imported: number };
       setImportedCount(imported);
       setPhase('done');
     } catch (e) {

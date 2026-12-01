@@ -19,3 +19,6 @@ stock-tracker-export*.json
 exports/
 backups/
 test-data/
+
+# Vercel build output
+.vercel/
