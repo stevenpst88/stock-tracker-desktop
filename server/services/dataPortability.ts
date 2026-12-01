@@ -186,16 +186,20 @@ export async function importTables(db: Db, tables: TablesDump): Promise<ImportOu
   let imported: Record<string, number>;
   try {
     imported = await db.transaction(async tx => {
-      const counts: Record<string, number> = {};
+      // 先全部清空、再全部寫入：libsql 外鍵無法關閉（只能延後檢查），而 ON DELETE CASCADE 仍會立刻觸發；
+      // 若邊清邊寫，之後 DELETE FROM transactions 會把剛寫入的 fifo_lots / realized_pnl 一起刪掉。
       for (const t of targets) {
-        const cols = colsByTable.get(t)!;
-        const isSettings = t === 'settings';
-        if (isSettings) {
+        if (t === 'settings') {
           await tx.exec("DELETE FROM settings WHERE key NOT LIKE 'migration\\_%' ESCAPE '\\'");
         } else {
           await tx.exec(`DELETE FROM ${quoteIdent(t)}`);
         }
+      }
 
+      const counts: Record<string, number> = {};
+      for (const t of targets) {
+        const cols = colsByTable.get(t)!;
+        const isSettings = t === 'settings';
         let n = 0;
         for (const row of tables[t]) {
           if (isSettings && typeof row.key === 'string' && row.key.startsWith('migration_')) continue;
@@ -212,7 +216,11 @@ export async function importTables(db: Db, tables: TablesDump): Promise<ImportOu
       return counts;
     }, { foreignKeysOff: true });
   } catch (e) {
-    throw new Error(`匯入失敗，已還原（目前資料未變動）：${(e as Error).message}`);
+    const msg = (e as Error).message;
+    const hint = db.kind === 'libsql' && /FOREIGN KEY/i.test(msg)
+      ? '（匯入檔內有外鍵不一致的資料，例如交易指向不存在的股票；網頁版資料庫會強制外鍵，請先在桌面版匯入並修正後再匯出）'
+      : '';
+    throw new Error(`匯入失敗，已還原（目前資料未變動）：${msg}${hint}`);
   }
 
   for (const t of targets) {

@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import clsx from 'clsx';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -11,9 +11,12 @@ import {
   SIGNAL_LABEL, SIGNAL_STYLE, MARKET_BADGE,
   BUY_THRESHOLD, SELL_THRESHOLD, STRONG_BUY_THRESHOLD,
 } from './logic';
+import { api } from '../../api';
 
-// 戰備現金 — 由 user 自行輸入，存 localStorage
-const STORAGE_RESERVE_CASH = 'reserve-cash';
+// 戰備現金 — 由 user 自行輸入，存 DB settings（桌面／網頁共用）；
+// 舊版存在 localStorage 'reserve-cash'，第一次載入時搬進 DB 後移除。
+const LEGACY_STORAGE_RESERVE_CASH = 'reserve-cash';
+export const RESERVE_CASH_SETTING_KEY = 'reserve_cash_twd';
 
 // ── AI Provider 抽象層 ───────────────────────────────────────
 // 支援 Claude 與 Gemini；user 在設定區下拉切換、各自存獨立 API Key
@@ -419,11 +422,32 @@ export default function AnalysisModal({
     return (saved === 'claude' || saved === 'gemini') ? saved : 'claude';
   });
   const [apiKey, setApiKey] = useState('');   // 當前 provider 的 key
-  const [reserveCash, setReserveCash] = useState<number>(() => {
-    const saved = localStorage.getItem(STORAGE_RESERVE_CASH);
-    const n = saved != null ? Number(saved) : 0;
-    return Number.isFinite(n) && n >= 0 ? n : 0;
-  });
+  const [reserveCash, setReserveCash] = useState<number>(0);
+  const reserveSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // 從 DB 載入戰備現金；DB 沒有而 localStorage 有舊值 → 搬進 DB
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const fromDb = await api.settings.get(RESERVE_CASH_SETTING_KEY) as string | null;
+        let n = fromDb != null && fromDb !== '' ? Number(fromDb) : NaN;
+        if (fromDb == null) {
+          const legacy = localStorage.getItem(LEGACY_STORAGE_RESERVE_CASH);
+          const ln = legacy != null ? Number(legacy) : NaN;
+          if (Number.isFinite(ln) && ln > 0) {
+            await api.settings.set(RESERVE_CASH_SETTING_KEY, String(Math.floor(ln)));
+            n = Math.floor(ln);
+          }
+          localStorage.removeItem(LEGACY_STORAGE_RESERVE_CASH);
+        }
+        if (alive) setReserveCash(Number.isFinite(n) && n >= 0 ? n : 0);
+      } catch { /* 讀不到就維持 0 */ }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [showKeyInput, setShowKeyInput] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResult, setAiResult] = useState<string | null>(() => localStorage.getItem(STORAGE_LAST_RESULT));
@@ -482,8 +506,11 @@ export default function AnalysisModal({
   function saveReserveCash(n: number) {
     const safe = Math.max(0, Math.floor(n));
     setReserveCash(safe);
-    if (safe > 0) localStorage.setItem(STORAGE_RESERVE_CASH, String(safe));
-    else          localStorage.removeItem(STORAGE_RESERVE_CASH);
+    // 每次按鍵都會觸發 → 停手 500ms 後才寫入 DB
+    if (reserveSaveTimer.current) clearTimeout(reserveSaveTimer.current);
+    reserveSaveTimer.current = setTimeout(() => {
+      api.settings.set(RESERVE_CASH_SETTING_KEY, safe > 0 ? String(safe) : '').catch(() => {/* 下次再存 */});
+    }, 500);
   }
 
   // 把持倉資料轉成 markdown table 給 Claude 看
@@ -935,7 +962,7 @@ ${common}
       // 先抓大盤 context（即時，跟 Yahoo 拿 ^TWII / ^TWOII / ES=F / TWD=X）
       let ctx: MarketContext | null = null;
       try {
-        ctx = await window.electronAPI.prices.marketContext() as MarketContext;
+        ctx = await api.prices.marketContext() as MarketContext;
         setMarketCtx(ctx);
       } catch { /* 抓不到不阻塞分析 */ }
 
@@ -947,7 +974,7 @@ ${common}
       };
       let recentRecs: RecentRec[] = [];
       try {
-        recentRecs = await window.electronAPI.radar.aiRecRecent(7) as RecentRec[];
+        recentRecs = await api.radar.aiRecRecent(7) as RecentRec[];
       } catch { /* ignore */ }
 
       // Dispatch 到對應 provider 的實作
@@ -982,7 +1009,7 @@ ${common}
             note:         u.note,
             priceAtRec:   priceMap[u.stockCode]?.price,
           }));
-          await window.electronAPI.radar.aiRecSave(recs);
+          await api.radar.aiRecSave(recs);
         }
       } catch (e) {
         console.warn('[AI] 儲存建議到 DB 失敗:', e);
@@ -1055,7 +1082,7 @@ ${common}
         const s = diff.stock;
         const u = diff.update;
         // 合併：保留沒被建議的舊欄位、用 AI 新值蓋掉建議的欄位
-        await window.electronAPI.radar.update(s.id, {
+        await api.radar.update(s.id, {
           stockCode: s.stockCode,
           stockName: s.stockName,
           market:    s.market,

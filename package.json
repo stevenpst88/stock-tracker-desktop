@@ -8,7 +8,12 @@
     "build": "electron-forge make",
     "package": "electron-forge package",
     "postpackage": "node scripts/deploy-app.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "build:web": "node --experimental-strip-types --no-warnings scripts/build-web.mts",
+    "web:dev": "node --experimental-strip-types --no-warnings scripts/web-dev.mts",
+    "web:preview": "node --experimental-strip-types --no-warnings scripts/web-dev.mts --preview",
+    "web:hash-password": "node --experimental-strip-types --no-warnings scripts/hash-password.mts",
+    "test": "for f in scripts/test-*.mts; do node --experimental-strip-types --no-warnings \"$f\" || exit 1; done"
   },
   "keywords": [],
   "author": "",

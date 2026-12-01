@@ -4,6 +4,7 @@ import Modal from '../../components/Modal';
 import { formatTWD } from '../../components/CurrencyDisplay';
 import { STOCK_CATEGORIES, STOCK_CATEGORY_LABELS } from '../../../shared/types';
 import type { Stock, StockCategory, DataExportResult, DataImportResult } from '../../../shared/types';
+import { api, isWeb } from '../../api';
 
 const CASH_KEY = 'rules_holding_cash_twd';
 
@@ -61,7 +62,7 @@ function DataPortabilitySection() {
     setExporting(true);
     setExportResult(null);
     try {
-      setExportResult(await window.electronAPI.data.exportAll());
+      setExportResult(await api.data.exportAll());
     } catch (e) {
       setExportResult({ ok: false, error: String(e) });
     } finally {
@@ -74,7 +75,7 @@ function DataPortabilitySection() {
     setImporting(true);
     setImportResult(null);
     try {
-      setImportResult(await window.electronAPI.data.importAll());
+      setImportResult(await api.data.importAll());
     } catch (e) {
       setImportResult({ ok: false, error: String(e) });
     } finally {
@@ -85,13 +86,18 @@ function DataPortabilitySection() {
   return (
     <Section
       title="資料匯出／匯入"
-      desc={
+      desc={isWeb ? (
+        <>
+          匯出會把所有資料表存成一個 JSON 檔並下載到瀏覽器（不含 API Key 等瀏覽器端設定）。
+          匯入只接受 JSON 匯出檔（可從桌面版「匯出全部資料」產生）；舊版 <span className="font-mono">.db</span> 請先用桌面版匯入再匯出成 JSON。
+        </>
+      ) : (
         <>
           匯出會把所有資料表存成一個 JSON 檔（不含 API Key 等瀏覽器端設定）。
           匯入可選擇 JSON 匯出檔，或直接選舊版（例如 Windows 版）的 <span className="font-mono">stock-tracker.db</span>；
           若該 .db 旁邊有 <span className="font-mono">-wal</span> / <span className="font-mono">-shm</span> 檔，請一起放在同一個資料夾再選取。
         </>
-      }
+      )}
     >
       <div className="flex flex-wrap gap-3">
         <button className={btnClass} onClick={doExport} disabled={exporting || importing}>
@@ -102,7 +108,7 @@ function DataPortabilitySection() {
           onClick={() => setConfirmOpen(true)}
           disabled={exporting || importing}
         >
-          {importing ? '匯入中...' : '匯入（JSON 或 .db）'}
+          {importing ? '匯入中...' : isWeb ? '匯入（JSON）' : '匯入（JSON 或 .db）'}
         </button>
       </div>
 
@@ -129,7 +135,7 @@ function DataPortabilitySection() {
                 匯入完成（來源：{importResult.source === 'db' ? 'SQLite .db' : 'JSON'}）
               </p>
               <p className="text-xs text-slate-400">
-                匯入前備份：<span className="font-mono break-all text-slate-300">{importResult.backupPath}</span>
+                匯入前備份：<BackupRef path={importResult.backupPath} />
               </p>
               <CountsTable counts={importResult.imported} />
               {importResult.skipped.length > 0 && (
@@ -152,7 +158,7 @@ function DataPortabilitySection() {
               <p className="text-red-400">匯入失敗：{importResult.error}</p>
               {importResult.backupPath && (
                 <p className="text-xs text-slate-400 mt-1">
-                  匯入前備份：<span className="font-mono break-all">{importResult.backupPath}</span>
+                  匯入前備份：<BackupRef path={importResult.backupPath} />
                 </p>
               )}
             </div>
@@ -166,11 +172,20 @@ function DataPortabilitySection() {
             <p className="text-red-300 font-medium">
               匯入會「取代」目前的所有資料（檔案中包含的資料表會先清空再寫入）。
             </p>
-            <p>匯入前會自動把目前的資料庫備份到 app 資料夾下的 <span className="font-mono">backups/</span>。</p>
-            <p className="text-xs text-slate-400">
-              下一步會開啟檔案選擇視窗，可選 JSON 匯出檔或 stock-tracker.db。
-              選 .db 時，若有 -wal / -shm 檔請放在同一資料夾。
-            </p>
+            {isWeb ? (
+              <>
+                <p>匯入前會自動把目前的資料備份在伺服器資料庫內（保留最近 3 份），匯入後可下載。</p>
+                <p className="text-xs text-slate-400">下一步會開啟檔案選擇視窗，請選 JSON 匯出檔。</p>
+              </>
+            ) : (
+              <>
+                <p>匯入前會自動把目前的資料庫備份到 app 資料夾下的 <span className="font-mono">backups/</span>。</p>
+                <p className="text-xs text-slate-400">
+                  下一步會開啟檔案選擇視窗，可選 JSON 匯出檔或 stock-tracker.db。
+                  選 .db 時，若有 -wal / -shm 檔請放在同一資料夾。
+                </p>
+              </>
+            )}
             <div className="flex justify-end gap-3 pt-2">
               <button className={btnClass} onClick={() => setConfirmOpen(false)}>取消</button>
               <button
@@ -187,6 +202,14 @@ function DataPortabilitySection() {
   );
 }
 
+/** 桌面版：備份檔路徑；網頁版：伺服器內備份的下載連結 */
+function BackupRef({ path }: { path: string }) {
+  if (isWeb && path.startsWith('/api/data/backups/')) {
+    return <a className="text-blue-400 underline" href={path}>下載匯入前備份（JSON）</a>;
+  }
+  return <span className="font-mono break-all text-slate-300">{path}</span>;
+}
+
 // ── 標的分類 ───────────────────────────────────────────
 type SaveState = 'saving' | 'saved' | 'error';
 
@@ -201,7 +224,7 @@ function ClassificationSection() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const list = await window.electronAPI.stocks.list() as Stock[];
+      const list = await api.stocks.list() as Stock[];
       setStocks(list);
       setIndustryDraft(Object.fromEntries(list.map(s => [s.code, s.industry ?? ''])));
       setLoadError(null);
@@ -212,7 +235,7 @@ function ClassificationSection() {
     }
     // 持股數取自既有的 portfolio summary（FIFO 剩餘股數）；失敗不影響分類編輯
     try {
-      const summary = await window.electronAPI.portfolio.summary();
+      const summary = await api.portfolio.summary();
       setShares(new Map(summary.holdings.map((h: { stockCode: string; totalShares: number }) => [h.stockCode, h.totalShares])));
     } catch { /* ignore */ }
   }, []);
@@ -222,7 +245,7 @@ function ClassificationSection() {
   async function save(code: string, category: StockCategory | null, industry: string | null) {
     setStatus(s => ({ ...s, [code]: { state: 'saving' } }));
     try {
-      const updated = await window.electronAPI.stocks.updateMeta({ code, category, industry });
+      const updated = await api.stocks.updateMeta({ code, category, industry });
       setStocks(list => list.map(s => (s.code === code ? updated : s)));
       setIndustryDraft(d => ({ ...d, [code]: updated.industry ?? '' }));
       setStatus(s => ({ ...s, [code]: { state: 'saved' } }));
@@ -340,7 +363,7 @@ function CashSection() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
-    window.electronAPI.settings.get(CASH_KEY).then((v: string | null) => {
+    api.settings.get(CASH_KEY).then((v: string | null) => {
       setValue(v ?? '');
       setSaved(v ?? '');
     }).catch(() => { /* ignore */ });
@@ -355,7 +378,7 @@ function CashSection() {
       return;
     }
     try {
-      await window.electronAPI.settings.set(CASH_KEY, trimmed === '' ? '' : String(n));
+      await api.settings.set(CASH_KEY, trimmed === '' ? '' : String(n));
       setSaved(trimmed === '' ? '' : String(n));
       setValue(trimmed === '' ? '' : String(n));
       setMsg({ ok: true, text: '✓ 已儲存' });

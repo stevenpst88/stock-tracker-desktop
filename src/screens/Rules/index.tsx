@@ -6,6 +6,7 @@ import {
   MAX_HOLDING_COUNT, MAX_SINGLE_WEIGHT, MAX_INDUSTRY_WEIGHT, MIN_CASH_WEIGHT,
 } from '../../../shared/rules';
 import type { RuleItem, RulesCheckResponse } from '../../../shared/rules';
+import { api } from '../../api';
 
 // 唯讀頁面：只顯示規則狀態，不提供任何下單或買賣建議功能
 
@@ -31,7 +32,7 @@ export default function Rules() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setData(await window.electronAPI.rules.check());
+      setData(await api.rules.check());
       setError(null);
     } catch (e) {
       setError(String(e));

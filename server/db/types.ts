@@ -27,8 +27,9 @@ export interface DbExecutor {
 
 export interface TransactionOptions {
   /**
-   * 交易期間暫時關閉外鍵檢查（整批匯入用）。
-   * 只有 sqlite adapter 有意義；libsql/Turso 預設本來就不強制外鍵。
+   * 交易期間暫時放寬外鍵檢查（整批匯入用）。
+   * sqlite adapter：交易前 PRAGMA foreign_keys = OFF（之後可用 foreign_key_check 列出不一致）。
+   * libsql adapter：PRAGMA defer_foreign_keys = ON（延到 COMMIT 檢查，仍不一致則整筆失敗）。
    */
   foreignKeysOff?: boolean;
 }

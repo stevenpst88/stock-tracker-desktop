@@ -8,6 +8,7 @@ import {
   ComposedChart, Bar, BarChart,
 } from 'recharts';
 import type { YearlyPnl } from '../../../shared/types';
+import { api } from '../../api';
 
 const COLORS_ALL = ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6','#06b6d4','#f97316','#ec4899'];
 const COLORS_ETF  = ['#10b981','#06b6d4','#34d399','#0d9488','#22d3ee','#6ee7b7','#67e8f9','#a7f3d0'];
@@ -24,12 +25,12 @@ export default function Analysis() {
   const [pieTab, setPieTab] = useState<'all' | 'etf' | 'stock'>('all');
 
   useEffect(() => {
-    window.electronAPI.portfolio.yearlyPnl().then(setYearlyPnl);
+    api.portfolio.yearlyPnl().then(setYearlyPnl);
   }, []);
 
   useEffect(() => {
     setHistoryLoading(true);
-    window.electronAPI.portfolio.history(historyDays)
+    api.portfolio.history(historyDays)
       .then((h: HistoryPoint[]) => setHistory(h))
       .finally(() => setHistoryLoading(false));
   }, [historyDays]);

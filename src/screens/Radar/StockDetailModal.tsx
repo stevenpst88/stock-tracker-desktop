@@ -7,6 +7,7 @@ import {
 import Modal from '../../components/Modal';
 import type { RadarStock, PriceHistoryPoint } from '../../../shared/types';
 import { fmt, fmtPct } from './logic';
+import { api } from '../../api';
 
 interface Props {
   stock: RadarStock;
@@ -62,7 +63,7 @@ export default function StockDetailModal({
       try {
         const to = new Date();
         const from = new Date(to.getTime() - range * 86400_000);
-        const data = await window.electronAPI.prices.history({
+        const data = await api.prices.history({
           stockCode: stock.stockCode,
           from: from.toISOString().slice(0, 10),
           to:   to.toISOString().slice(0, 10),

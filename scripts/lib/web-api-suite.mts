@@ -1,0 +1,366 @@
+// 網頁版 API 測試套件：對「原始碼版」與「打包後的 Vercel function」各跑一次。
+// 只用假資料與本機 file: libsql DB；不連任何遠端 Turso，也不打 Yahoo（假 provider）。
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import { createLibsqlDb } from '../../server/db/libsqlAdapter.ts';
+import { hashPassword } from '../../server/http/auth.ts';
+import type { IPriceProvider } from '../../server/providers/IPriceProvider.ts';
+import type { createApiHandler as CreateApiHandler } from '../../server/http/router.ts';
+import type { lazyContext as LazyContext } from '../../server/http/context.ts';
+import type { QuoteData } from '../../shared/types.ts';
+
+export interface SuiteModules {
+  createApiHandler: typeof CreateApiHandler;
+  lazyContext: typeof LazyContext;
+}
+
+const PASSWORD = 'correct horse battery staple';
+const SECRET = 'test-secret-'.padEnd(48, 'x');
+
+const PRICES: Record<string, number> = { TEST1: 120, TEST2: 50 };
+const fakeProvider: IPriceProvider & { fetchMarketContext(): Promise<unknown> } = {
+  name: 'fake',
+  async fetchQuote(code: string): Promise<QuoteData> {
+    return { stockCode: code, price: PRICES[code] ?? 0, changeAbs: 1, changePct: 1, volume: 1000, fetchedAt: new Date().toISOString(), isDelayed: true };
+  },
+  async fetchQuotes(codes: string[]) { return Promise.all(codes.map(c => this.fetchQuote(c))); },
+  async fetchHistory(code: string, from: Date) {
+    return [{ date: from.toISOString().slice(0, 10), close: PRICES[code] ?? 0, volume: 1 }] as never;
+  },
+  async fetchDividends(code: string) {
+    return code === 'TEST1' ? [{ date: '2026-07-15', perShare: 2 }] : [];
+  },
+  async fetchMarketContext() { return { taiex: { value: 20000, changePct: 0.5 }, fetchedAt: new Date().toISOString() }; },
+};
+
+export async function runWebApiSuite(label: string, mods: SuiteModules): Promise<number> {
+  const dir = fs.mkdtempSync(path.join(process.env.TEST_TMPDIR ?? os.tmpdir(), 'stock-tracker-webapi-'));
+  let passed = 0;
+  const test = async (name: string, fn: () => Promise<void>) => {
+    await fn();
+    passed++;
+    console.log(`ok - [${label}] ${name}`);
+  };
+
+  let clock = Date.parse('2026-12-01T03:00:00Z');
+  const env = { passwordHash: await hashPassword(PASSWORD, 2 ** 14) as string | undefined, sessionSecret: SECRET as string | undefined };
+  const getContext = mods.lazyContext(() => createLibsqlDb({ url: `file:${path.join(dir, 'web.db')}` }), () => fakeProvider);
+  const handler = mods.createApiHandler({
+    getContext,
+    env: () => env,
+    secureCookies: true,
+    now: () => clock,
+    log: () => {},
+  });
+  const server = http.createServer((req, res) => { handler(req, res); });
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  let cookie = '';
+  interface CallOpts { method?: string; body?: unknown; raw?: string; headers?: Record<string, string>; noHeader?: boolean; noCookie?: boolean; ip?: string }
+  async function call(p: string, o: CallOpts = {}) {
+    const headers: Record<string, string> = { ...(o.headers ?? {}) };
+    if (!o.noHeader) headers['X-Requested-With'] = 'stock-tracker';
+    if (!o.noCookie && cookie) headers.Cookie = cookie;
+    if (o.ip) headers['X-Vercel-Forwarded-For'] = o.ip;
+    let body: string | undefined;
+    if (o.raw !== undefined) { body = o.raw; headers['Content-Type'] = 'application/json'; }
+    else if (o.body !== undefined) { body = JSON.stringify(o.body); headers['Content-Type'] = 'application/json'; }
+    const res = await fetch(base + p, { method: o.method ?? 'GET', headers, body });
+    const text = await res.text();
+    let data: unknown = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+    return { status: res.status, data: data as any, headers: res.headers, text };
+  }
+  const login = (password: string, ip = '10.0.0.1') => call('/api/login', { method: 'POST', body: { password }, noCookie: true, ip });
+
+  try {
+    await test('未登入：所有 API 回 401；/api/login 以外都擋', async () => {
+      for (const p of ['/api/stocks', '/api/me', '/api/portfolio/summary', '/api/data/export', '/api/rules/check', '/api/nope']) {
+        assert.equal((await call(p)).status, 401, p);
+      }
+      assert.equal((await call('/api/transactions', { method: 'POST', body: {} })).status, 401);
+    });
+
+    await test('非 GET 請求缺少 X-Requested-With → 403（CSRF）', async () => {
+      assert.equal((await call('/api/login', { method: 'POST', body: { password: PASSWORD }, noHeader: true })).status, 403);
+    });
+
+    await test('密碼錯誤 401、正確 200 並設定 httpOnly/SameSite=Strict/Secure cookie', async () => {
+      const bad = await login('wrong password');
+      assert.equal(bad.status, 401);
+      assert.equal(bad.headers.get('set-cookie'), null);
+      const good = await login(PASSWORD);
+      assert.equal(good.status, 200);
+      const sc = good.headers.get('set-cookie') ?? '';
+      assert.match(sc, /^st_session=[^;]+;/);
+      assert.match(sc, /HttpOnly/);
+      assert.match(sc, /SameSite=Strict/);
+      assert.match(sc, /Secure/);
+      cookie = sc.split(';')[0];
+      assert.equal((await call('/api/me')).status, 200);
+    });
+
+    await test('竄改或過期的 cookie 無效；換密碼後舊 session 失效', async () => {
+      const [name, val] = cookie.split('=');
+      const tampered = `${name}=${val.slice(0, -2)}${val.endsWith('AA') ? 'BB' : 'AA'}`;
+      assert.equal((await call('/api/me', { headers: { Cookie: tampered }, noCookie: true })).status, 401);
+      const saved = clock;
+      clock += 8 * 24 * 3600_000; // 超過 7 天
+      assert.equal((await call('/api/me')).status, 401);
+      clock = saved;
+      const oldHash = env.passwordHash;
+      env.passwordHash = await hashPassword('another password 456', 2 ** 14);
+      assert.equal((await call('/api/me')).status, 401);
+      env.passwordHash = oldHash;
+      assert.equal((await call('/api/me')).status, 200);
+    });
+
+    await test('登入限流：同 IP 5 次失敗後連正確密碼也 429；時間過後恢復', async () => {
+      const ip = '10.0.0.9';
+      for (let i = 0; i < 5; i++) assert.equal((await login('nope', ip)).status, 401, `attempt ${i + 1}`);
+      const blocked = await login(PASSWORD, ip);
+      assert.equal(blocked.status, 429);
+      assert.ok(Number(blocked.headers.get('retry-after')) > 0);
+      assert.equal(blocked.headers.get('set-cookie'), null);
+      // 其他 IP 不受影響
+      assert.equal((await login(PASSWORD, '10.0.0.10')).status, 200);
+      clock += 16 * 60_000;
+      assert.equal((await login(PASSWORD, ip)).status, 200);
+    });
+
+    await test('登入限流：換 IP 也擋（全域 20 次）；並發嘗試不會超過上限', async () => {
+      const results = await Promise.all(Array.from({ length: 30 }, (_, i) => login('nope', `10.1.0.${i}`)));
+      const n401 = results.filter(r => r.status === 401).length;
+      const n429 = results.filter(r => r.status === 429).length;
+      assert.equal(n401 + n429, 30);
+      assert.ok(n401 <= 20, `401 count ${n401}`);
+      assert.equal((await login(PASSWORD, '10.2.0.1')).status, 429);
+      clock += 16 * 60_000;
+      assert.equal((await login(PASSWORD, '10.2.0.1')).status, 200);
+    });
+
+    await test('伺服器缺少登入設定 → 500，不會放行', async () => {
+      const saved = env.sessionSecret;
+      env.sessionSecret = 'short';
+      assert.equal((await call('/api/me')).status, 500);
+      assert.equal((await login(PASSWORD)).status, 500);
+      env.sessionSecret = saved;
+      env.passwordHash = undefined;
+      assert.equal((await call('/api/stocks')).status, 500);
+      env.passwordHash = await hashPassword(PASSWORD, 2 ** 14);
+      // 新雜湊 → 舊 cookie 失效，重新登入
+      const r = await login(PASSWORD);
+      cookie = (r.headers.get('set-cookie') ?? '').split(';')[0];
+      assert.equal((await call('/api/me')).status, 200);
+    });
+
+    await test('stocks：新增、驗證錯誤 400、分類、刪除', async () => {
+      assert.equal((await call('/api/stocks', { method: 'POST', body: { code: 'TEST1', name: '測試一', market: 'TWSE' } })).status, 200);
+      assert.equal((await call('/api/stocks', { method: 'POST', body: { code: 'TEST2', name: '測試二', market: 'ETF' } })).status, 200);
+      assert.equal((await call('/api/stocks', { method: 'POST', body: { code: 'TEST3', name: '刪我', market: 'OTC' } })).status, 200);
+      assert.equal((await call('/api/stocks', { method: 'POST', body: { code: 'bad code!', name: 'x', market: 'TWSE' } })).status, 400);
+      assert.equal((await call('/api/stocks', { method: 'POST', body: { code: 'TEST9', name: 'x', market: 'NYSE' } })).status, 400);
+      assert.equal((await call('/api/stocks', { method: 'POST', raw: '{not json' })).status, 400);
+      const meta = await call('/api/stocks/TEST1/meta', { method: 'PATCH', body: { category: 'holding', industry: '半導體' } });
+      assert.equal(meta.status, 200);
+      assert.equal(meta.data.category, 'holding');
+      assert.equal((await call('/api/stocks/TEST2/meta', { method: 'PATCH', body: { category: 'core_etf', industry: null } })).status, 200);
+      assert.equal((await call('/api/stocks/TEST1/meta', { method: 'PATCH', body: { category: 'bogus' } })).status, 400);
+      assert.equal((await call('/api/stocks/TEST3', { method: 'DELETE' })).status, 204);
+      const list = await call('/api/stocks');
+      assert.deepEqual(list.data.map((s: { code: string }) => s.code), ['TEST1', 'TEST2']);
+    });
+
+    let buyId = 0;
+    await test('transactions：calc-fees、新增買賣、篩選、更新、刪除', async () => {
+      const fees = await call('/api/transactions/calc-fees', { method: 'POST', body: { type: 'BUY', shares: 1000, pricePerShare: 100, stockCode: 'TEST1' } });
+      assert.equal(fees.status, 200);
+      assert.ok(fees.data.brokerageFee > 0);
+      const add = (body: object) => call('/api/transactions', { method: 'POST', body });
+      const b1 = await add({ stockCode: 'TEST1', type: 'BUY', date: '2026-01-05', shares: 2000, pricePerShare: 100, brokerageFee: 285, transactionTax: 0 });
+      assert.equal(b1.status, 200);
+      buyId = b1.data;
+      assert.ok(Number.isInteger(buyId));
+      assert.equal((await add({ stockCode: 'TEST2', type: 'BUY', date: '2026-02-01', shares: 1000, pricePerShare: 40, brokerageFee: 57, transactionTax: 0 })).status, 200);
+      const s1 = await add({ stockCode: 'TEST1', type: 'SELL', date: '2026-03-01', shares: 500, pricePerShare: 110, brokerageFee: 78, transactionTax: 165, notes: '部分賣出' });
+      assert.equal(s1.status, 200);
+      assert.equal((await add({ stockCode: 'TEST1', type: 'BUY', date: '2026-13-01', shares: 1, pricePerShare: 1, brokerageFee: 0, transactionTax: 0 })).status, 400);
+      assert.equal((await add({ stockCode: 'TEST1', type: 'BUY', date: '2026-01-01', shares: -1, pricePerShare: 1, brokerageFee: 0, transactionTax: 0 })).status, 400);
+      // 賣超過持股 → 服務層錯誤
+      const over = await add({ stockCode: 'TEST2', type: 'SELL', date: '2026-04-01', shares: 99999, pricePerShare: 50, brokerageFee: 0, transactionTax: 0 });
+      assert.ok(over.status >= 400, `oversell status ${over.status}`);
+
+      const all = await call('/api/transactions');
+      assert.equal(all.data.length, 3);
+      const t1 = await call('/api/transactions?stockCode=TEST1&type=SELL');
+      assert.equal(t1.data.length, 1);
+      assert.equal(t1.data[0].notes, '部分賣出');
+      const ranged = await call('/api/transactions?dateFrom=2026-01-31&dateTo=2026-02-28');
+      assert.equal(ranged.data.length, 1);
+
+      // 更新 TEST2 的買入價
+      const t2 = all.data.find((t: { stockCode: string }) => t.stockCode === 'TEST2');
+      const upd = await call(`/api/transactions/${t2.id}`, { method: 'PUT', body: { stockCode: 'TEST2', type: 'BUY', date: '2026-02-01', shares: 1000, pricePerShare: 45, brokerageFee: 64, transactionTax: 0 } });
+      assert.equal(upd.status, 204);
+      // 已被部分賣出的買入不可刪
+      const del = await call(`/api/transactions/${buyId}`, { method: 'DELETE' });
+      assert.ok(del.status >= 400);
+      assert.equal((await call('/api/transactions/abc', { method: 'DELETE' })).status, 400);
+      assert.equal((await call('/api/transactions/1', { method: 'PATCH' })).status, 405);
+    });
+
+    await test('portfolio：summary / history / realized / yearly', async () => {
+      const s = await call('/api/portfolio/summary');
+      assert.equal(s.status, 200);
+      const h1 = s.data.holdings.find((h: { stockCode: string }) => h.stockCode === 'TEST1');
+      assert.equal(h1.totalShares, 1500);
+      assert.equal(h1.currentPrice, 120);
+      assert.equal((await call('/api/portfolio/history?days=30')).status, 200);
+      assert.equal((await call('/api/portfolio/history?days=0')).status, 400);
+      const realized = await call('/api/portfolio/realized?stockCode=TEST1');
+      assert.equal(realized.status, 200);
+      assert.equal(realized.data.length, 1);
+      const yearly = await call('/api/portfolio/yearly');
+      assert.equal(yearly.status, 200);
+      assert.ok(yearly.data.some((y: { year: number }) => y.year === 2026));
+    });
+
+    await test('prices：get / batch / history / invalidate / market-context', async () => {
+      assert.equal((await call('/api/prices/TEST1')).data.price, 120);
+      const batch = await call('/api/prices/batch', { method: 'POST', body: { codes: ['TEST1', 'TEST2'] } });
+      assert.equal(batch.data.TEST2.price, 50);
+      const hist = await call('/api/prices/history?stockCode=TEST1&from=2026-01-01&to=2026-02-01');
+      assert.equal(hist.status, 200);
+      assert.ok(Array.isArray(hist.data));
+      assert.equal((await call('/api/prices/history?stockCode=TEST1&from=bad&to=2026-02-01')).status, 400);
+      assert.deepEqual((await call('/api/prices/invalidate', { method: 'POST', body: {} })).data, { ok: true });
+      assert.equal((await call('/api/prices/market-context')).data.taiex.value, 20000);
+    });
+
+    await test('settings：讀取、白名單寫入、擋 migration_* 與非白名單 key', async () => {
+      assert.equal((await call('/api/settings/brokerage_fee_rate')).data, '0.001425');
+      assert.equal((await call('/api/settings/rules_holding_cash_twd')).data, null);
+      assert.equal((await call('/api/settings/rules_holding_cash_twd', { method: 'PUT', body: { value: '300000' } })).status, 204);
+      assert.equal((await call('/api/settings/rules_holding_cash_twd')).data, '300000');
+      assert.equal((await call('/api/settings/reserve_cash_twd', { method: 'PUT', body: { value: '50000' } })).status, 204);
+      assert.equal((await call('/api/settings/reserve_cash_twd')).data, '50000');
+      assert.equal((await call('/api/settings/migration_v2_buy_net', { method: 'PUT', body: { value: '0' } })).status, 403);
+      assert.equal((await call('/api/settings/whatever', { method: 'PUT', body: { value: '1' } })).status, 403);
+      assert.equal((await call('/api/settings/BAD-KEY')).status, 400);
+      assert.equal((await call('/api/settings/reserve_cash_twd', { method: 'PUT', body: { value: 5 } })).status, 400);
+    });
+
+    await test('dividends：sync 預覽 → import', async () => {
+      const preview = await call('/api/dividends/sync');
+      assert.equal(preview.status, 200);
+      assert.equal(preview.data.length, 1);
+      assert.equal(preview.data[0].stockCode, 'TEST1');
+      assert.equal(preview.data[0].sharesHeld, 1500);
+      const imp = await call('/api/dividends/import', { method: 'POST', body: { items: preview.data } });
+      assert.deepEqual(imp.data, { imported: 1 });
+      assert.equal((await call('/api/dividends/sync')).data.length, 0);
+      assert.equal((await call('/api/dividends/import', { method: 'POST', body: { items: 'x' } })).status, 400);
+    });
+
+    await test('rules check', async () => {
+      const r = await call('/api/rules/check');
+      assert.equal(r.status, 200);
+      assert.ok(r.data && typeof r.data === 'object');
+    });
+
+    await test('JSON 匯出下載 → 弄髒 → 匯入 → 資料一致，並保留匯入前備份', async () => {
+      const exp = await call('/api/data/export');
+      assert.equal(exp.status, 200);
+      assert.match(exp.headers.get('content-disposition') ?? '', /attachment; filename="stock-tracker-export-\d{8}-\d{4}\.json"/);
+      assert.equal(exp.data.app, 'stock-tracker');
+      assert.ok(!Object.keys(exp.data.tables).some((t: string) => t.startsWith('_')), '不應匯出 _web_ 表');
+      const before = {
+        txns: (await call('/api/transactions')).data,
+        stocks: (await call('/api/stocks')).data,
+        cash: (await call('/api/settings/rules_holding_cash_twd')).data,
+      };
+      // 弄髒
+      await call('/api/stocks', { method: 'POST', body: { code: 'DIRTY', name: '髒', market: 'TWSE' } });
+      await call('/api/transactions', { method: 'POST', body: { stockCode: 'DIRTY', type: 'BUY', date: '2026-05-01', shares: 1, pricePerShare: 1, brokerageFee: 0, transactionTax: 0 } });
+      await call('/api/settings/rules_holding_cash_twd', { method: 'PUT', body: { value: '1' } });
+
+      const imp = await call('/api/data/import?name=my-export.json', { method: 'POST', raw: exp.text });
+      assert.equal(imp.status, 200);
+      assert.equal(imp.data.ok, true, JSON.stringify(imp.data));
+      assert.equal(imp.data.source, 'json');
+      assert.equal(imp.data.filePath, 'my-export.json');
+      assert.match(imp.data.backupPath, /^\/api\/data\/backups\/\d+$/);
+      // 匯入後重新匯出：每張表都要和原匯出檔完全一致（含 fifo_lots / realized_pnl，不可被 CASCADE 刪掉）
+      const reExp = await call('/api/data/export');
+      assert.ok(exp.data.tables.fifo_lots.length > 0 && exp.data.tables.realized_pnl.length > 0);
+      // settings 會保留目前 DB 的 migration_* 旗標再寫入其他 key，列順序可能不同 → 依 key 排序後比較
+      const norm = (tables: Record<string, Array<Record<string, unknown>>>) => ({
+        ...tables,
+        settings: [...tables.settings].sort((a, b) => String(a.key).localeCompare(String(b.key))),
+      });
+      assert.deepEqual(norm(reExp.data.tables), norm(exp.data.tables));
+      const holding = (await call('/api/portfolio/summary')).data.holdings.find((h: { stockCode: string }) => h.stockCode === 'TEST1');
+      assert.equal(holding?.totalShares, 1500);
+      assert.deepEqual((await call('/api/transactions')).data, before.txns);
+      assert.deepEqual((await call('/api/stocks')).data, before.stocks);
+      assert.equal((await call('/api/settings/rules_holding_cash_twd')).data, before.cash);
+
+      // 匯入前備份含弄髒後的資料
+      const backup = await call(imp.data.backupPath);
+      assert.equal(backup.status, 200);
+      assert.match(backup.headers.get('content-disposition') ?? '', /stock-tracker-before-import-/);
+      assert.ok(backup.data.tables.stocks.some((s: { code: string }) => s.code === 'DIRTY'));
+      assert.equal((await call('/api/data/backups')).data.length, 1);
+      assert.equal((await call('/api/data/backups/999')).status, 404);
+    });
+
+    await test('匯入：壞檔回 ok:false 不動資料；備份只留最近 3 份；過大回 ok:false', async () => {
+      const txns = (await call('/api/transactions')).data;
+      const bad = await call('/api/data/import', { method: 'POST', raw: '{"app":"other","tables":{}}' });
+      assert.equal(bad.data.ok, false);
+      assert.match(bad.data.error, /stock-tracker/);
+      const exp = await call('/api/data/export');
+      for (let i = 0; i < 3; i++) assert.equal((await call('/api/data/import', { method: 'POST', raw: exp.text })).data.ok, true);
+      assert.equal((await call('/api/data/backups')).data.length, 3);
+      const ids = (await call('/api/data/backups')).data.map((b: { id: number }) => b.id);
+      assert.deepEqual(ids, [...ids].sort((a: number, b: number) => b - a));
+      assert.deepEqual((await call('/api/transactions')).data, txns);
+      // 只含 stocks（清空）→ 交易會指向不存在的股票 → libsql 強制外鍵，整筆還原
+      const fkBreak = JSON.stringify({ app: 'stock-tracker', formatVersion: 1, exportedAt: '', tables: { stocks: [] } });
+      const fk = await call('/api/data/import', { method: 'POST', raw: fkBreak });
+      assert.equal(fk.data.ok, false);
+      assert.match(fk.data.error, /外鍵/);
+      assert.equal((await call('/api/stocks')).data.length, 2);
+      assert.deepEqual((await call('/api/transactions')).data, txns);
+      const big = await call('/api/data/import', { method: 'POST', raw: ' '.repeat(4_500_000) });
+      assert.equal(big.data.ok, false);
+      assert.match(big.data.error, /太大/);
+    });
+
+    await test('/api/logout 清 cookie；未知路徑 404', async () => {
+      assert.equal((await call('/api/does/not/exist')).status, 404);
+      const out = await call('/api/logout', { method: 'POST', body: {} });
+      assert.equal(out.status, 204);
+      assert.match(out.headers.get('set-cookie') ?? '', /Max-Age=0/);
+    });
+
+    await test('Vercel 路由形式（/api?__path=...）也能用', async () => {
+      const r = await login(PASSWORD, '10.3.0.1');
+      cookie = (r.headers.get('set-cookie') ?? '').split(';')[0];
+      const res = await call('/api?__path=stocks');
+      assert.equal(res.status, 200);
+      assert.equal(res.data.length, 2);
+      assert.equal((await call('/api?__path=transactions&stockCode=TEST2')).data.length, 1);
+    });
+  } finally {
+    await new Promise<void>(r => server.close(() => r()));
+    try { (await getContext()).db.close(); } catch { /* ignore */ }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  return passed;
+}
