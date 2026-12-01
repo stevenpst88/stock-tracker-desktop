@@ -1,0 +1,297 @@
+import { useEffect, useMemo, useState } from 'react';
+import clsx from 'clsx';
+import {
+  Bar, CartesianGrid, ComposedChart, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from 'recharts';
+import MarketStrip from '../../components/MarketStrip';
+import { api } from '../../api';
+import {
+  MARKET_RANGES, MARKET_RANGE_LABELS, MARKET_TICKERS, marketInfo, normalizeOverlay, rangeStart, sma,
+} from '../../../shared/market';
+import type { MarketBar, MarketKey, MarketRange } from '../../../shared/market';
+
+const MA_LINES = [
+  { n: 5, key: 'ma5', color: '#f59e0b' },
+  { n: 20, key: 'ma20', color: '#a855f7' },
+  { n: 60, key: 'ma60', color: '#06b6d4' },
+] as const;
+
+const tick = { fill: '#94a3b8', fontSize: 11 };
+
+/** 成交量刻度：依大小用「億」或「萬」 */
+function fmtVolume(v: number): string {
+  const n = Number(v);
+  if (n >= 1e8) return `${(n / 1e8).toFixed(n >= 1e9 ? 0 : 1)}億`;
+  if (n >= 1e4) return `${(n / 1e4).toFixed(0)}萬`;
+  return String(n);
+}
+const tooltipStyle = { backgroundColor: '#0f172a', border: '1px solid #334155', borderRadius: 8, fontSize: 12 };
+
+/** 依 key＋區間抓日 K；同一頁面內快取，切換勾選不重抓 */
+function useBars(keys: MarketKey[], range: MarketRange) {
+  const [data, setData] = useState<Partial<Record<MarketKey, MarketBar[]>>>({});
+  const [errors, setErrors] = useState<Partial<Record<MarketKey, string>>>({});
+  const [loading, setLoading] = useState(false);
+  const want = keys.join(',');
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    Promise.all(keys.map(async k => {
+      try {
+        return [k, await api.market.history(k, range), null] as const;
+      } catch (e) {
+        return [k, [] as MarketBar[], (e as Error).message] as const;
+      }
+    })).then(results => {
+      if (!alive) return;
+      const d: Partial<Record<MarketKey, MarketBar[]>> = {};
+      const err: Partial<Record<MarketKey, string>> = {};
+      for (const [k, bars, e] of results) {
+        d[k] = bars;
+        if (e) err[k] = e;
+      }
+      setData(d);
+      setErrors(err);
+      setLoading(false);
+    });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [want, range]);
+
+  return { data, errors, loading };
+}
+
+function RangePicker({ value, onChange }: { value: MarketRange; onChange: (r: MarketRange) => void }) {
+  return (
+    <div className="flex gap-1">
+      {MARKET_RANGES.map(r => (
+        <button
+          key={r}
+          onClick={() => onChange(r)}
+          className={clsx('text-xs px-2.5 py-1 rounded-md transition-colors',
+            value === r ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-400 hover:bg-slate-700')}
+        >
+          {MARKET_RANGE_LABELS[r]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Card({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="bg-slate-900 rounded-xl border border-slate-800 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <h2 className="text-base font-semibold text-slate-100">{title}</h2>
+        {right}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+// ── 疊加比較圖：各序列換成區間漲跌 %，疊在同一張圖 ─────────────
+function OverlayChart() {
+  const [range, setRange] = useState<MarketRange>('3mo');
+  const [selected, setSelected] = useState<MarketKey[]>(['taiex', 'nasdaq', 'usdTwd', 'wti']);
+  const { data, errors, loading } = useBars(MARKET_TICKERS.map(t => t.key), range);
+
+  const rows = useMemo(() => {
+    const from = rangeStart(range).toISOString().slice(0, 10);
+    const series: Partial<Record<MarketKey, { date: string; close: number }[]>> = {};
+    for (const k of selected) series[k] = (data[k] ?? []).filter(b => b.date >= from);
+    return normalizeOverlay(series);
+  }, [data, selected, range]);
+
+  const toggle = (k: MarketKey) =>
+    setSelected(s => (s.includes(k) ? s.filter(x => x !== k) : [...s, k]));
+
+  return (
+    <Card title="疊加比較（區間漲跌 %）" right={<RangePicker value={range} onChange={setRange} />}>
+      <div className="flex flex-wrap gap-2 mb-3">
+        {MARKET_TICKERS.map(t => (
+          <button
+            key={t.key}
+            onClick={() => toggle(t.key)}
+            className={clsx('flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border transition-colors',
+              selected.includes(t.key) ? 'border-slate-500 text-slate-100' : 'border-slate-800 text-slate-500')}
+          >
+            <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: selected.includes(t.key) ? t.color : '#334155' }} />
+            {t.label}
+            {errors[t.key] && <span className="text-red-400">（抓取失敗）</span>}
+          </button>
+        ))}
+      </div>
+      <div className="h-80">
+        {loading && rows.length === 0 ? (
+          <div className="h-full flex items-center justify-center text-sm text-slate-500">載入中...</div>
+        ) : selected.length === 0 ? (
+          <div className="h-full flex items-center justify-center text-sm text-slate-500">請至少勾選一條走勢</div>
+        ) : (
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={rows} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
+              <CartesianGrid stroke="#1e293b" />
+              <XAxis dataKey="date" tick={tick} minTickGap={40} tickFormatter={d => d.slice(5)} />
+              <YAxis tick={tick} tickFormatter={v => `${v}%`} width={52} domain={['auto', 'auto']} />
+              <ReferenceLine y={0} stroke="#475569" strokeDasharray="4 4" />
+              <Tooltip
+                contentStyle={tooltipStyle}
+                labelStyle={{ color: '#cbd5e1' }}
+                formatter={(v, name) => [`${Number(v) > 0 ? '+' : ''}${Number(v).toFixed(2)}%`, marketInfo(name as MarketKey).label]}
+              />
+              <Legend formatter={name => marketInfo(name as MarketKey).label} wrapperStyle={{ fontSize: 12 }} />
+              {selected.map(k => (
+                <Line key={k} type="monotone" dataKey={k} stroke={marketInfo(k).color} dot={false} strokeWidth={1.8} connectNulls isAnimationActive={false} />
+              ))}
+            </LineChart>
+          </ResponsiveContainer>
+        )}
+      </div>
+      <p className="text-[11px] text-slate-600 mt-2">
+        每條線以區間第一個交易日為 0%；台股、美股、原油假日不同，休市日沿用前一日收盤。
+      </p>
+    </Card>
+  );
+}
+
+// ── K 線圖：K 棒＋MA5/20/60＋成交量 ──────────────────────
+interface CandleRow extends MarketBar {
+  range: [number, number];
+  up: boolean;
+  ma5: number | null;
+  ma20: number | null;
+  ma60: number | null;
+}
+
+/** recharts 的 Bar 以 [low, high] 畫出高度，再依開收換算 K 棒實體位置 */
+function CandleShape(props: { x?: number; y?: number; width?: number; height?: number; payload?: CandleRow }) {
+  const { x = 0, y = 0, width = 0, height = 0, payload } = props;
+  if (!payload) return null;
+  const { open, close, high, low, up } = payload;
+  const span = high - low || 1;
+  const px = (v: number) => y + ((high - v) / span) * height;
+  const color = up ? '#34d399' : '#f87171';
+  const bodyTop = px(Math.max(open, close));
+  const bodyH = Math.max(1, px(Math.min(open, close)) - bodyTop);
+  const cx = x + width / 2;
+  const bw = Math.max(1, width * 0.7);
+  return (
+    <g>
+      <line x1={cx} x2={cx} y1={y} y2={y + height} stroke={color} strokeWidth={1} />
+      <rect x={cx - bw / 2} y={bodyTop} width={bw} height={bodyH} fill={color} />
+    </g>
+  );
+}
+
+function CandleTooltip({ active, payload }: { active?: boolean; payload?: { payload: CandleRow }[] }) {
+  if (!active || !payload?.length) return null;
+  const r = payload[0].payload;
+  const f = (n: number | null) => (n == null ? '—' : n.toLocaleString('zh-TW', { maximumFractionDigits: 2 }));
+  return (
+    <div style={tooltipStyle} className="px-3 py-2 text-slate-300 space-y-0.5">
+      <div className="text-slate-100">{r.date}</div>
+      <div>開 {f(r.open)}　高 {f(r.high)}</div>
+      <div>低 {f(r.low)}　收 <span className={r.up ? 'text-emerald-400' : 'text-red-400'}>{f(r.close)}</span></div>
+      <div className="text-slate-400">MA5 {f(r.ma5)}　MA20 {f(r.ma20)}　MA60 {f(r.ma60)}</div>
+      <div className="text-slate-400">量 {r.volume > 0 ? r.volume.toLocaleString('zh-TW') : '—'}</div>
+    </div>
+  );
+}
+
+function CandleChart() {
+  const [range, setRange] = useState<MarketRange>('3mo');
+  const [key, setKey] = useState<MarketKey>('taiex');
+  const { data, errors, loading } = useBars([key], range);
+
+  const rows = useMemo<CandleRow[]>(() => {
+    const bars = data[key] ?? [];
+    const closes = bars.map(b => b.close);
+    const mas = Object.fromEntries(MA_LINES.map(m => [m.key, sma(closes, m.n)])) as Record<string, (number | null)[]>;
+    const from = rangeStart(range).toISOString().slice(0, 10);
+    return bars
+      .map((b, i) => ({
+        ...b,
+        range: [b.low, b.high] as [number, number],
+        up: b.close >= b.open,
+        ma5: mas.ma5[i], ma20: mas.ma20[i], ma60: mas.ma60[i],
+      }))
+      .filter(r => r.date >= from);
+  }, [data, key, range]);
+
+  const hasVolume = rows.some(r => r.volume > 0);
+
+  return (
+    <Card
+      title="K 線（均線 MA5／20／60）"
+      right={
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex gap-1">
+            {MARKET_TICKERS.filter(t => t.candles).map(t => (
+              <button
+                key={t.key}
+                onClick={() => setKey(t.key)}
+                className={clsx('text-xs px-2.5 py-1 rounded-md transition-colors',
+                  key === t.key ? 'bg-slate-200 text-slate-900' : 'bg-slate-800 text-slate-400 hover:bg-slate-700')}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <RangePicker value={range} onChange={setRange} />
+        </div>
+      }
+    >
+      {errors[key] ? (
+        <div className="h-80 flex items-center justify-center text-sm text-red-400">抓取失敗：{errors[key]}</div>
+      ) : loading && rows.length === 0 ? (
+        <div className="h-80 flex items-center justify-center text-sm text-slate-500">載入中...</div>
+      ) : (
+        <>
+          <div className="h-80">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={rows} syncId="candles" margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
+                <CartesianGrid stroke="#1e293b" />
+                <XAxis dataKey="date" tick={tick} minTickGap={40} tickFormatter={d => d.slice(5)} />
+                <YAxis tick={tick} width={64} domain={['auto', 'auto']} tickFormatter={v => Number(v).toLocaleString('zh-TW', { maximumFractionDigits: 0 })} />
+                <Tooltip content={<CandleTooltip />} />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Bar dataKey="range" name="K 棒" shape={<CandleShape />} isAnimationActive={false} legendType="none" />
+                {MA_LINES.map(m => (
+                  <Line key={m.key} dataKey={m.key} name={`MA${m.n}`} stroke={m.color} dot={false} strokeWidth={1.4} connectNulls isAnimationActive={false} />
+                ))}
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="h-24 mt-1">
+            {hasVolume ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={rows} syncId="candles" margin={{ top: 0, right: 10, left: 0, bottom: 0 }}>
+                  <XAxis dataKey="date" hide />
+                  <YAxis tick={tick} width={64} tickFormatter={fmtVolume} />
+                  <Tooltip content={() => null} />
+                  <Bar dataKey="volume" name="成交量" isAnimationActive={false} shape={(p: { x?: number; y?: number; width?: number; height?: number; payload?: CandleRow }) => (
+                    <rect x={p.x} y={p.y} width={p.width} height={p.height} fill={p.payload?.up ? '#34d39966' : '#f8717166'} />
+                  )} />
+                </ComposedChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-full flex items-center justify-center text-xs text-slate-600">此期間沒有成交量資料</div>
+            )}
+          </div>
+        </>
+      )}
+    </Card>
+  );
+}
+
+export default function Market() {
+  return (
+    <div className="p-6 space-y-6 max-w-6xl">
+      <h1 className="text-xl font-bold text-slate-100">行情</h1>
+      <MarketStrip />
+      <OverlayChart />
+      <CandleChart />
+    </div>
+  );
+}

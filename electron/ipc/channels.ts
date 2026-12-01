@@ -47,6 +47,9 @@ export const IPC = {
   DATA_IMPORT:          'data:import',
 
   RULES_CHECK:          'rules:check',
+
+  MARKET_BOARD:         'market:board',
+  MARKET_HISTORY:       'market:history',
 } as const;
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC];

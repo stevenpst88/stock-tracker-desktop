@@ -4,6 +4,7 @@ import { initDatabase } from './database/index';
 import { registerHandlers } from './ipc/handlers';
 import { YahooFinanceProvider } from '../server/providers/yahooFinanceProvider.ts';
 import { PriceService } from '../server/services/prices.ts';
+import { MarketService } from '../server/services/market.ts';
 
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string;
 declare const MAIN_WINDOW_VITE_NAME: string;
@@ -67,7 +68,7 @@ app.whenReady().then(async () => {
     console.log('[Main] Database initialized');
     const provider = new YahooFinanceProvider();
     const priceService = new PriceService(db, provider);
-    registerHandlers(priceService);
+    registerHandlers(priceService, new MarketService(provider));
     console.log('[Main] Handlers registered');
     createWindow();
   } catch (err) {

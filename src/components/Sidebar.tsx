@@ -7,6 +7,7 @@ import { webAuth } from '../api/httpClient';
 const links = [
   { to: '/',             label: '總覽',     icon: '◈' },
   { to: '/holdings',    label: '持倉',     icon: '⊞' },
+  { to: '/market',      label: '行情',     icon: '↗' },
   { to: '/transactions',label: '交易紀錄', icon: '≡' },
   { to: '/analysis',    label: '分析',     icon: '◉' },
   // 雷達（含 AI 分析）網頁版第一版不提供

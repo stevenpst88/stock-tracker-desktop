@@ -4,6 +4,8 @@ import type {
   TxnFilter, TxnType, UpdateStockMetaInput,
 } from '../../shared/types.ts';
 import { STOCK_CATEGORIES } from '../../shared/types.ts';
+import { MARKET_KEYS, MARKET_RANGES } from '../../shared/market.ts';
+import type { MarketKey, MarketRange } from '../../shared/market.ts';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -180,4 +182,13 @@ export function settingValue(body: unknown): string {
   if (typeof b.value !== 'string') throw bad('value 必須是字串');
   if (b.value.length > 1000) throw bad('value 太長');
   return b.value;
+}
+
+export function marketKey(v: unknown): MarketKey {
+  return oneOf(v, MARKET_KEYS, 'key');
+}
+
+export function marketRange(v: unknown): MarketRange {
+  if (v === null || v === undefined || v === '') return '3mo';
+  return oneOf(v, MARKET_RANGES, 'range');
 }

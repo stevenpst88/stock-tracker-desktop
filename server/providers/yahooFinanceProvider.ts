@@ -1,7 +1,8 @@
 // yahoo-finance2 v3: default export is the YahooFinance class constructor
 // Must use `new` to create an instance, otherwise methods throw "Call new YahooFinance() first"
 import YahooFinanceClass from 'yahoo-finance2';
-import type { IPriceProvider, RawDividend } from './IPriceProvider.ts';
+import type { IMarketDataProvider, IPriceProvider, RawDividend } from './IPriceProvider.ts';
+import type { MarketBar } from '../../shared/market.ts';
 import type { QuoteData, PriceHistoryPoint, MarketContext, FundamentalData } from '../../shared/types.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -25,7 +26,7 @@ interface YFHistoricalItem {
 const toTicker = (code: string) => `${code}.TW`;
 const toTickerOTC = (code: string) => `${code}.TWO`;
 
-export class YahooFinanceProvider implements IPriceProvider {
+export class YahooFinanceProvider implements IPriceProvider, IMarketDataProvider {
   readonly name = 'yahoo';
 
   async fetchQuote(stockCode: string): Promise<QuoteData> {
@@ -144,6 +145,49 @@ export class YahooFinanceProvider implements IPriceProvider {
       })
     );
     return out;
+  }
+
+  /** 行情：任意 Yahoo 代號（匯率 TWD=X、原油 CL=F、指數 ^IXIC…）的即時報價；抓不到回 null */
+  async fetchTickerQuote(ticker: string): Promise<{ value: number; change: number; changePct: number; time: string } | null> {
+    interface Q { regularMarketPrice?: number; regularMarketChange?: number; regularMarketChangePercent?: number; regularMarketTime?: Date | string | number }
+    try {
+      const q = (await yf.quote(ticker, {}, { validateResult: false })) as Q;
+      if (q?.regularMarketPrice == null || !(q.regularMarketPrice > 0)) return null;
+      const t = q.regularMarketTime;
+      const time = t instanceof Date ? t.toISOString()
+        : typeof t === 'number' ? new Date(t * (t < 1e12 ? 1000 : 1)).toISOString()
+        : typeof t === 'string' ? new Date(t).toISOString() : new Date().toISOString();
+      return { value: q.regularMarketPrice, change: q.regularMarketChange ?? 0, changePct: q.regularMarketChangePercent ?? 0, time };
+    } catch (err) {
+      console.warn(`[Yahoo] quote ${ticker} failed:`, (err as Error).message);
+      return null;
+    }
+  }
+
+  /** 行情：日 K（開高低收量）。日期用交易所當地時區，避免台股／美股被 UTC 換算錯一天 */
+  async fetchTickerBars(ticker: string, from: Date, to: Date): Promise<MarketBar[]> {
+    interface ChartQuote { date: Date | string; open: number | null; high: number | null; low: number | null; close: number | null; volume: number | null }
+    interface ChartResult { quotes?: ChartQuote[]; meta?: { gmtoffset?: number } }
+    const result = (await yf.chart(ticker, { period1: from, period2: to, interval: '1d' }, { validateResult: false })) as ChartResult;
+    const offsetMs = (result.meta?.gmtoffset ?? 0) * 1000;
+    const bars: MarketBar[] = [];
+    const seen = new Set<string>();
+    for (const q of result.quotes ?? []) {
+      if (q.close == null || !(q.close > 0)) continue;
+      const dt = q.date instanceof Date ? q.date : new Date(q.date);
+      const date = new Date(dt.getTime() + offsetMs).toISOString().slice(0, 10);
+      if (seen.has(date)) continue;
+      seen.add(date);
+      bars.push({
+        date,
+        open: q.open ?? q.close,
+        high: q.high ?? q.close,
+        low: q.low ?? q.close,
+        close: q.close,
+        volume: q.volume ?? 0,
+      });
+    }
+    return bars;
   }
 
   /** 抓基本面（本益比、EPS、殖利率、市值）— 用 quoteSummary 端點 */
