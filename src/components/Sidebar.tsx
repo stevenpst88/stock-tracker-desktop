@@ -22,7 +22,7 @@ export default function Sidebar() {
     if (isWeb) webAuth.me().then(m => setUser(m.user)).catch(() => {});
   }, []);
   return (
-    <aside className="hidden md:flex w-52 flex-col bg-slate-900 border-r border-slate-800 shrink-0">
+    <aside className="hidden md:flex w-52 flex-col glass rounded-2xl m-3 mt-1 mr-0 shrink-0">
       <nav className="flex-1 px-2 py-2 space-y-1">
         {NAV_LINKS.map(l => (
           <NavLink
@@ -31,10 +31,10 @@ export default function Sidebar() {
             end={l.to === '/'}
             className={({ isActive }) =>
               clsx(
-                'flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors',
+                'flex items-center gap-3 px-3 py-2 rounded-xl text-sm transition-colors',
                 isActive
-                  ? 'bg-blue-600 text-white font-medium'
-                  : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
+                  ? 'bg-accent text-accent-fg font-medium shadow-sm'
+                  : 'text-fg-2 hover:bg-glass-hover hover:text-fg'
               )
             }
           >
@@ -44,10 +44,10 @@ export default function Sidebar() {
         ))}
       </nav>
       {isWeb && (
-        <div className="px-2 py-3 border-t border-slate-800">
-          {user && <p className="px-3 pb-1 text-xs text-slate-500 truncate" title={user}>{user}</p>}
+        <div className="px-2 py-3 border-t border-line">
+          {user && <p className="px-3 pb-1 text-xs text-fg-3 truncate" title={user}>{user}</p>}
           <button
-            className="w-full text-left px-3 py-2 rounded-lg text-sm text-slate-400 hover:bg-slate-800 hover:text-slate-100 transition-colors"
+            className="w-full text-left px-3 py-2 rounded-xl text-sm text-fg-2 hover:bg-glass-hover hover:text-fg transition-colors"
             onClick={async () => {
               try { await webAuth.logout(); } finally { window.location.reload(); }
             }}

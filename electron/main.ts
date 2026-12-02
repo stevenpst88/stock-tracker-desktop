@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog } from 'electron';
+import { app, BrowserWindow, dialog, nativeTheme } from 'electron';
 import path from 'path';
 import { initDatabase } from './database/index';
 import { registerHandlers } from './ipc/handlers';
@@ -26,7 +26,7 @@ function createWindow(): void {
     minHeight: 600,
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 12, y: 16 },
-    backgroundColor: '#0f172a',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0b1a' : '#eef1f8', // 首次繪製前的底色，跟玻璃主題的 canvas 一致
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

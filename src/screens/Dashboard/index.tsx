@@ -9,8 +9,8 @@ const COLORS = ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6','#06b6d4','#f9
 export default function Dashboard() {
   const { data, loading, error, forceRefresh } = usePortfolio();
 
-  if (loading) return <PageShell><div className="text-slate-400 text-sm">載入中...</div></PageShell>;
-  if (error)   return <PageShell><div className="text-red-400 text-sm">{error}</div></PageShell>;
+  if (loading) return <PageShell><div className="text-fg-2 text-sm">載入中...</div></PageShell>;
+  if (error)   return <PageShell><div className="text-bad text-sm">{error}</div></PageShell>;
   if (!data)   return null;
 
   const pnlPct = data.totalUnrealizedPnlPct;
@@ -31,17 +31,17 @@ export default function Dashboard() {
     <PageShell>
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <h1 className="text-xl font-bold text-slate-100">資產總覽</h1>
+        <h1 className="text-xl font-bold text-fg">資產總覽</h1>
         <div className="flex items-center gap-3">
-          <span className="text-xs text-slate-500">
+          <span className="text-xs text-fg-3">
             股價更新：{updatedTime}
-            <span className={data.pricesDelayed ? 'text-amber-400 ml-1' : 'text-slate-400 ml-1'}>
+            <span className={data.pricesDelayed ? 'text-warn ml-1' : 'text-fg-2 ml-1'}>
               {data.pricesDelayed ? '（部分延遲報價）' : '（證交所即時）'}
             </span>
           </span>
           <button
             onClick={forceRefresh}
-            className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
+            className="text-xs px-3 py-1.5 rounded-lg bg-glass-hover hover:bg-glass-active text-fg-2 transition-colors"
           >
             重新整理
           </button>
@@ -65,17 +65,17 @@ export default function Dashboard() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Mini Holdings */}
-        <div className="bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
-            <span className="text-sm font-medium text-slate-300">持倉概況</span>
-            <Link to="/holdings" className="text-xs text-blue-400 hover:text-blue-300">查看全部 →</Link>
+        <div className="glass rounded-2xl overflow-hidden">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-line">
+            <span className="text-sm font-medium text-fg-2">持倉概況</span>
+            <Link to="/holdings" className="text-xs text-accent-text hover:text-accent-text">查看全部 →</Link>
           </div>
           {data.holdings.length === 0 ? (
-            <div className="px-4 py-8 text-center text-slate-500 text-sm">尚無持倉紀錄</div>
+            <div className="px-4 py-8 text-center text-fg-3 text-sm">尚無持倉紀錄</div>
           ) : (
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-xs text-slate-500 border-b border-slate-800">
+                <tr className="text-xs text-fg-3 border-b border-line">
                   <th className="px-4 py-2 text-left">股票</th>
                   <th className="px-4 py-2 text-right">現值</th>
                   <th className="px-4 py-2 text-right">損益%</th>
@@ -83,15 +83,15 @@ export default function Dashboard() {
               </thead>
               <tbody>
                 {data.holdings.slice(0, 6).map(h => (
-                  <tr key={h.stockCode} className="border-b border-slate-800/50 hover:bg-slate-800/30">
+                  <tr key={h.stockCode} className="border-b border-line hover:bg-glass-hover">
                     <td className="px-4 py-2.5">
-                      <div className="font-medium text-slate-100">{h.stockCode}</div>
-                      <div className="text-xs text-slate-500">{h.stockName}</div>
+                      <div className="font-medium text-fg">{h.stockCode}</div>
+                      <div className="text-xs text-fg-3">{h.stockName}</div>
                     </td>
-                    <td className="px-4 py-2.5 text-right text-slate-200">{formatTWD(h.currentValue)}</td>
+                    <td className="px-4 py-2.5 text-right text-fg">{formatTWD(h.currentValue)}</td>
                     <td className="px-4 py-2.5 text-right">
                       <CurrencyDisplay value={h.unrealizedPnlPct} showSign colorize decimals={2} />
-                      <span className="text-slate-500">%</span>
+                      <span className="text-fg-3">%</span>
                     </td>
                   </tr>
                 ))}
@@ -101,10 +101,10 @@ export default function Dashboard() {
         </div>
 
         {/* Allocation Pie */}
-        <div className="bg-slate-900 rounded-xl border border-slate-800 p-4">
-          <div className="text-sm font-medium text-slate-300 mb-2">資產配置</div>
+        <div className="glass rounded-2xl p-4">
+          <div className="text-sm font-medium text-fg-2 mb-2">資產配置</div>
           {pieData.length === 0 ? (
-            <div className="h-48 flex items-center justify-center text-slate-500 text-sm">尚無資料</div>
+            <div className="h-48 flex items-center justify-center text-fg-3 text-sm">尚無資料</div>
           ) : (
             <>
               <ResponsiveContainer width="100%" height={180}>
@@ -126,9 +126,9 @@ export default function Dashboard() {
                       if (!active || !payload?.length) return null;
                       const d = payload[0].payload;
                       return (
-                        <div style={{ background: '#1e293b', border: '1px solid #334155', borderRadius: 8, padding: '8px 12px', fontSize: 12 }}>
-                          <div style={{ color: '#e2e8f0', fontWeight: 600 }}>{d.code} {d.name}</div>
-                          <div style={{ color: '#94a3b8', marginTop: 2 }}>
+                        <div style={{ background: 'var(--glass-strong)', border: '1px solid var(--edge)', borderRadius: 8, padding: '8px 12px', fontSize: 12 }}>
+                          <div style={{ color: 'var(--fg)', fontWeight: 600 }}>{d.code} {d.name}</div>
+                          <div style={{ color: 'var(--fg-2)', marginTop: 2 }}>
                             ${formatTWD(d.value)} <span style={{ color: '#60a5fa' }}>({d.pct}%)</span>
                           </div>
                         </div>
@@ -142,9 +142,9 @@ export default function Dashboard() {
                 {pieData.map((d, i) => (
                   <div key={d.code} className="flex items-center gap-1.5 min-w-0">
                     <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: COLORS[i % COLORS.length] }} />
-                    <span className="text-xs text-slate-400 truncate">{d.code}</span>
-                    <span className="text-xs text-slate-600 truncate">{d.name}</span>
-                    <span className="text-xs text-slate-500 ml-auto shrink-0">{d.pct}%</span>
+                    <span className="text-xs text-fg-2 truncate">{d.code}</span>
+                    <span className="text-xs text-fg-3 truncate">{d.name}</span>
+                    <span className="text-xs text-fg-3 ml-auto shrink-0">{d.pct}%</span>
                   </div>
                 ))}
               </div>
@@ -164,11 +164,11 @@ function SummaryCard({ label, value, suffix = '', showSign = false, colorize = f
   label: string; value: number; suffix?: string; showSign?: boolean; colorize?: boolean;
 }) {
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-xl px-4 py-4">
-      <div className="text-xs text-slate-500 mb-1">{label}</div>
+    <div className="glass rounded-2xl px-4 py-4">
+      <div className="text-xs text-fg-3 mb-1">{label}</div>
       <div className="text-lg font-bold">
         <CurrencyDisplay value={value} showSign={showSign} colorize={colorize} />
-        {suffix && <span className="text-xs text-slate-500 ml-1">{suffix.trim()}</span>}
+        {suffix && <span className="text-xs text-fg-3 ml-1">{suffix.trim()}</span>}
       </div>
     </div>
   );

@@ -13,23 +13,25 @@ import AuthGate from './components/AuthGate';
 import DesktopOnly from './components/DesktopOnly';
 import { isWeb } from './api';
 import { UpDownProvider } from './theme/UpDownColors';
+import { ThemeProvider } from './theme/ThemeProvider';
 
 export default function App() {
   return (
+    <ThemeProvider>
     <AuthGate>
     <UpDownProvider>
     <HashRouter>
       {/* h-dvh：手機瀏覽器網址列伸縮時高度正確；pt-safe：iPhone 瀏海／狀態列 */}
-      <div className="flex flex-col h-dvh bg-slate-950 text-slate-100 overflow-hidden pt-[env(safe-area-inset-top)]">
+      <div className="flex flex-col h-dvh text-fg overflow-hidden pt-[env(safe-area-inset-top)]">
 
         {/* ── 全寬 Title Bar（三指拖動在此生效）；網頁版手機上隱藏，省空間 ── */}
         <div
-          className={`h-11 shrink-0 items-center bg-slate-900 border-b border-slate-800/60 ${isWeb ? 'hidden md:flex' : 'flex'}`}
+          className={`h-11 shrink-0 items-center ${isWeb ? 'hidden md:flex' : 'flex'}`}
           style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
         >
           {/* 桌面版左側留 80px 給紅黃綠按鈕 */}
           <span
-            className={`${isWeb ? 'pl-5' : 'pl-20'} text-xs font-semibold text-slate-500 tracking-widest uppercase select-none`}
+            className={`${isWeb ? 'pl-5' : 'pl-20'} text-xs font-semibold text-fg-3 tracking-widest uppercase select-none`}
           >
             Stock Tracker
           </span>
@@ -39,7 +41,7 @@ export default function App() {
         <div className="flex flex-1 overflow-hidden">
           <Sidebar />
           {/* 手機：底部導覽列佔的高度（含 iPhone 底部安全區）要留白 */}
-          <main className="flex-1 overflow-y-auto pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
+          <main className="flex-1 overflow-y-auto pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-0">
             <Routes>
               <Route path="/" element={<Dashboard />} />
               <Route path="/holdings" element={<Holdings />} />
@@ -59,5 +61,6 @@ export default function App() {
     </HashRouter>
     </UpDownProvider>
     </AuthGate>
+    </ThemeProvider>
   );
 }

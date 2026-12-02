@@ -12,8 +12,8 @@ export default function Holdings() {
   const [sortField, setSortField] = useState<SortField>('currentValue');
   const [sortAsc, setSortAsc] = useState(false);
 
-  if (loading) return <Shell><p className="text-slate-400 text-sm">載入中...</p></Shell>;
-  if (error)   return <Shell><p className="text-red-400 text-sm">{error}</p></Shell>;
+  if (loading) return <Shell><p className="text-fg-2 text-sm">載入中...</p></Shell>;
+  if (error)   return <Shell><p className="text-bad text-sm">{error}</p></Shell>;
 
   const rawHoldings = data?.holdings ?? [];
 
@@ -36,12 +36,12 @@ export default function Holdings() {
   return (
     <Shell>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <h1 className="text-xl font-bold text-slate-100">持倉明細</h1>
+        <h1 className="text-xl font-bold text-fg">持倉明細</h1>
         <div className="flex items-center gap-3">
-          <span className="text-xs text-slate-500">股價更新：{updatedTime}</span>
+          <span className="text-xs text-fg-3">股價更新：{updatedTime}</span>
           <button
             onClick={forceRefresh}
-            className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
+            className="text-xs px-3 py-1.5 rounded-lg bg-glass-hover hover:bg-glass-active text-fg-2 transition-colors"
           >
             重新整理
           </button>
@@ -49,21 +49,21 @@ export default function Holdings() {
       </div>
 
       {holdings.length === 0 ? (
-        <div className="text-center py-16 text-slate-500">
+        <div className="text-center py-16 text-fg-3">
           <div className="text-4xl mb-3">◈</div>
           <p className="text-sm">目前無持倉，請先新增交易紀錄</p>
         </div>
       ) : (
-        <div className="bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
+        <div className="glass rounded-2xl overflow-hidden">
           {/* 手機：卡片 */}
-          <div className="md:hidden divide-y divide-slate-800">
+          <div className="md:hidden divide-y divide-line">
             {holdings.map(h => <HoldingCard key={h.stockCode} h={h} />)}
           </div>
           {/* 平板／電腦：表格 */}
           <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-xs text-slate-500 border-b border-slate-800 bg-slate-900/80">
+              <tr className="text-xs text-fg-3 border-b border-line bg-glass">
                 {([
                   ['股票',     'stockCode',       'left'],
                   ['持股數',   'totalShares',     'right'],
@@ -77,9 +77,9 @@ export default function Holdings() {
                 ] as [string, SortField, string][]).map(([label, field, align]) => (
                   <th
                     key={field}
-                    className={clsx('px-4 py-3 cursor-pointer select-none hover:text-slate-300 transition-colors',
+                    className={clsx('px-4 py-3 cursor-pointer select-none hover:text-fg-2 transition-colors',
                       align === 'left' ? 'text-left' : 'text-right',
-                      sortField === field && 'text-slate-200'
+                      sortField === field && 'text-fg'
                     )}
                     onClick={() => toggleSort(field)}
                   >
@@ -105,26 +105,26 @@ export default function Holdings() {
           </div>
 
           {/* Footer totals */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 px-4 py-3 border-t border-slate-800 bg-slate-800/30 text-sm">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 px-4 py-3 border-t border-line bg-glass text-sm">
             <div>
-              <span className="text-slate-500 text-xs">總成本</span>
+              <span className="text-fg-3 text-xs">總成本</span>
               <div className="font-medium">{formatTWD(data?.totalCost ?? 0)}</div>
             </div>
             <div>
-              <span className="text-slate-500 text-xs">總市值</span>
+              <span className="text-fg-3 text-xs">總市值</span>
               <div className="font-medium">{formatTWD(data?.totalValue ?? 0)}</div>
             </div>
             <div>
-              <span className="text-slate-500 text-xs">未實現損益</span>
+              <span className="text-fg-3 text-xs">未實現損益</span>
               <div className="font-medium">
                 <CurrencyDisplay value={data?.totalUnrealizedPnl ?? 0} showSign colorize />
               </div>
             </div>
             <div>
-              <span className="text-slate-500 text-xs">損益%</span>
+              <span className="text-fg-3 text-xs">損益%</span>
               <div className="font-medium">
                 <CurrencyDisplay value={data?.totalUnrealizedPnlPct ?? 0} showSign colorize decimals={2} />
-                <span className="text-slate-500 text-xs ml-0.5">%</span>
+                <span className="text-fg-3 text-xs ml-0.5">%</span>
               </div>
             </div>
           </div>
@@ -140,26 +140,26 @@ function HoldingCard({ h }: { h: HoldingSummary }) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <span className="font-medium text-slate-100">{h.stockCode}</span>
-            <span className="text-xs text-slate-500 truncate">{h.stockName}</span>
+            <span className="font-medium text-fg">{h.stockCode}</span>
+            <span className="text-xs text-fg-3 truncate">{h.stockName}</span>
           </div>
-          <div className="text-xs text-slate-500 mt-0.5">
+          <div className="text-xs text-fg-3 mt-0.5">
             {h.totalShares.toLocaleString()} 股・均價 {formatTWD(h.avgCostPerShare, 2)}
           </div>
         </div>
         <div className="text-right shrink-0">
-          <div className="text-slate-100 font-medium tabular-nums">{formatTWD(h.currentValue)}</div>
+          <div className="text-fg font-medium tabular-nums">{formatTWD(h.currentValue)}</div>
           <div className="text-xs tabular-nums">
             <CurrencyDisplay value={h.unrealizedPnl} showSign colorize />
-            <span className="text-slate-500">（</span>
+            <span className="text-fg-3">（</span>
             <CurrencyDisplay value={h.unrealizedPnlPct} showSign colorize decimals={2} />
-            <span className="text-slate-500">%）</span>
+            <span className="text-fg-3">%）</span>
           </div>
         </div>
       </div>
-      <div className="flex justify-between text-xs text-slate-500 mt-1.5">
-        <span>現價 <span className="text-slate-300 tabular-nums">{formatTWD(h.currentPrice, 2)}</span></span>
-        <span>成本 <span className="text-slate-300 tabular-nums">{formatTWD(h.totalCost)}</span></span>
+      <div className="flex justify-between text-xs text-fg-3 mt-1.5">
+        <span>現價 <span className="text-fg-2 tabular-nums">{formatTWD(h.currentPrice, 2)}</span></span>
+        <span>成本 <span className="text-fg-2 tabular-nums">{formatTWD(h.totalCost)}</span></span>
         <span>今日 <CurrencyDisplay value={h.dayChangePct} showSign colorize decimals={2} />%</span>
       </div>
     </div>
@@ -168,15 +168,15 @@ function HoldingCard({ h }: { h: HoldingSummary }) {
 
 function HoldingRow({ h, expanded, onToggle }: { h: HoldingSummary; expanded: boolean; onToggle: () => void }) {
   const marketBadge: Record<string, string> = {
-    TWSE: 'bg-blue-900/50 text-blue-300',
-    OTC:  'bg-green-900/50 text-green-300',
-    ETF:  'bg-amber-900/50 text-amber-300',
+    TWSE: 'bg-accent-soft text-accent-text',
+    OTC:  'bg-ok/22 text-ok',
+    ETF:  'bg-warn/22 text-warn',
   };
 
   return (
     <>
       <tr
-        className="border-b border-slate-800/50 hover:bg-slate-800/30 cursor-pointer transition-colors"
+        className="border-b border-line hover:bg-glass-hover cursor-pointer transition-colors"
         onClick={onToggle}
       >
         <td className="px-4 py-3">
@@ -184,40 +184,40 @@ function HoldingRow({ h, expanded, onToggle }: { h: HoldingSummary; expanded: bo
             <span className="text-xs">{expanded ? '▼' : '▶'}</span>
             <div>
               <div className="flex items-center gap-1.5">
-                <span className="font-medium text-slate-100">{h.stockCode}</span>
-                <span className={clsx('text-xs px-1.5 py-0.5 rounded font-medium', marketBadge[h.market] ?? 'bg-slate-700 text-slate-300')}>
+                <span className="font-medium text-fg">{h.stockCode}</span>
+                <span className={clsx('text-xs px-1.5 py-0.5 rounded font-medium', marketBadge[h.market] ?? 'bg-glass-hover text-fg-2')}>
                   {h.market}
                 </span>
               </div>
-              <div className="text-xs text-slate-500">{h.stockName}</div>
+              <div className="text-xs text-fg-3">{h.stockName}</div>
             </div>
           </div>
         </td>
-        <td className="px-4 py-3 text-right text-slate-200">{h.totalShares.toLocaleString()}</td>
-        <td className="px-4 py-3 text-right text-slate-300">{formatTWD(h.avgCostPerShare, 2)}</td>
-        <td className="px-4 py-3 text-right text-slate-100 font-medium">{formatTWD(h.currentPrice, 2)}</td>
-        <td className="px-4 py-3 text-right text-slate-300">{formatTWD(h.totalCost)}</td>
-        <td className="px-4 py-3 text-right text-slate-100">{formatTWD(h.currentValue)}</td>
+        <td className="px-4 py-3 text-right text-fg">{h.totalShares.toLocaleString()}</td>
+        <td className="px-4 py-3 text-right text-fg-2">{formatTWD(h.avgCostPerShare, 2)}</td>
+        <td className="px-4 py-3 text-right text-fg font-medium">{formatTWD(h.currentPrice, 2)}</td>
+        <td className="px-4 py-3 text-right text-fg-2">{formatTWD(h.totalCost)}</td>
+        <td className="px-4 py-3 text-right text-fg">{formatTWD(h.currentValue)}</td>
         <td className="px-4 py-3 text-right">
           <CurrencyDisplay value={h.unrealizedPnl} showSign colorize />
         </td>
         <td className="px-4 py-3 text-right">
           <CurrencyDisplay value={h.unrealizedPnlPct} showSign colorize decimals={2} />
-          <span className="text-slate-500 text-xs">%</span>
+          <span className="text-fg-3 text-xs">%</span>
         </td>
         <td className="px-4 py-3 text-right">
           <CurrencyDisplay value={h.dayChangePct} showSign colorize decimals={2} />
-          <span className="text-slate-500 text-xs">%</span>
+          <span className="text-fg-3 text-xs">%</span>
         </td>
       </tr>
 
       {expanded && (
-        <tr className="bg-slate-800/20 border-b border-slate-800">
+        <tr className="bg-glass border-b border-line">
           <td colSpan={9} className="px-8 py-3">
-            <div className="text-xs text-slate-500 mb-2 font-medium uppercase tracking-wider">FIFO 批次明細</div>
+            <div className="text-xs text-fg-3 mb-2 font-medium uppercase tracking-wider">FIFO 批次明細</div>
             <table className="w-full text-xs">
               <thead>
-                <tr className="text-slate-500 border-b border-slate-700">
+                <tr className="text-fg-3 border-b border-line">
                   {['買入日期', '原始股數', '剩餘股數', '成本/股', '總成本', '未實現損益'].map(h => (
                     <th key={h} className="py-1.5 pr-4 text-right first:text-left">{h}</th>
                   ))}
@@ -229,12 +229,12 @@ function HoldingRow({ h, expanded, onToggle }: { h: HoldingSummary; expanded: bo
                   const lotCost = lot.remainingShares * lot.costPerShare;
                   const pnl = lotValue - lotCost;
                   return (
-                    <tr key={lot.id} className="border-b border-slate-700/30">
-                      <td className="py-1.5 pr-4 text-slate-300">{lot.purchaseDate}</td>
-                      <td className="py-1.5 pr-4 text-right text-slate-400">{lot.originalShares.toLocaleString()}</td>
-                      <td className="py-1.5 pr-4 text-right text-slate-200">{lot.remainingShares.toLocaleString()}</td>
-                      <td className="py-1.5 pr-4 text-right text-slate-300">{formatTWD(lot.costPerShare, 4)}</td>
-                      <td className="py-1.5 pr-4 text-right text-slate-300">{formatTWD(lotCost)}</td>
+                    <tr key={lot.id} className="border-b border-line">
+                      <td className="py-1.5 pr-4 text-fg-2">{lot.purchaseDate}</td>
+                      <td className="py-1.5 pr-4 text-right text-fg-2">{lot.originalShares.toLocaleString()}</td>
+                      <td className="py-1.5 pr-4 text-right text-fg">{lot.remainingShares.toLocaleString()}</td>
+                      <td className="py-1.5 pr-4 text-right text-fg-2">{formatTWD(lot.costPerShare, 4)}</td>
+                      <td className="py-1.5 pr-4 text-right text-fg-2">{formatTWD(lotCost)}</td>
                       <td className="py-1.5 pr-4 text-right">
                         <CurrencyDisplay value={pnl} showSign colorize />
                       </td>

@@ -38,7 +38,7 @@ export default function Analysis() {
       .finally(() => setHistoryLoading(false));
   }, [historyDays]);
 
-  if (loading) return <Shell><p className="text-slate-400 text-sm">載入中...</p></Shell>;
+  if (loading) return <Shell><p className="text-fg-2 text-sm">載入中...</p></Shell>;
 
   const allHoldings = data?.holdings ?? [];
   const etfHoldings   = allHoldings.filter(h => h.market === 'ETF');
@@ -101,7 +101,7 @@ export default function Analysis() {
 
   return (
     <Shell>
-      <h1 className="text-xl font-bold text-slate-100 mb-6">投資組合分析</h1>
+      <h1 className="text-xl font-bold text-fg mb-6">投資組合分析</h1>
 
       {/* Summary row */}
       {(() => {
@@ -122,15 +122,15 @@ export default function Analysis() {
       <PerformanceSection />
 
       {/* ── 日損益趨勢圖 ── */}
-      <div className="bg-slate-900 rounded-xl border border-slate-800 p-4 mb-6">
+      <div className="glass rounded-2xl p-4 mb-6">
         <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
           <div className="flex items-baseline gap-3 flex-wrap">
-            <span className="text-sm font-medium text-slate-300">資產走勢</span>
+            <span className="text-sm font-medium text-fg-2">資產走勢</span>
             {/* 期間總漲跌 */}
             {history.length > 1 && (
               <span className={`text-sm font-semibold ${isPositive ? 'text-up' : 'text-down'}`}>
                 期間：{isPositive ? '+' : ''}{formatTWD(totalChange)}
-                <span className="text-xs text-slate-500 ml-1">
+                <span className="text-xs text-fg-3 ml-1">
                   ({((totalChange / history[0].value) * 100).toFixed(2)}%)
                 </span>
               </span>
@@ -163,8 +163,8 @@ export default function Analysis() {
                 onClick={() => setHistoryDays(days)}
                 className={`px-3 py-1 text-xs rounded-lg transition-colors ${
                   historyDays === days
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
+                    ? 'bg-accent text-white'
+                    : 'bg-glass-hover text-fg-2 hover:bg-glass-active'
                 }`}
               >
                 {label}
@@ -174,7 +174,7 @@ export default function Analysis() {
         </div>
 
         {historyLoading ? (
-          <div className="h-64 flex items-center justify-center text-slate-500 text-sm">載入中...</div>
+          <div className="h-64 flex items-center justify-center text-fg-3 text-sm">載入中...</div>
         ) : historyChartData.length === 0 ? (
           <EmptyState />
         ) : (
@@ -186,28 +186,28 @@ export default function Analysis() {
                   <stop offset="95%" stopColor={isPositive ? '#10b981' : '#ef4444'} stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
               <XAxis
                 dataKey="date"
                 ticks={xTicks}
-                tick={{ fill: '#64748b', fontSize: 10 }}
+                tick={{ fill: 'var(--fg-3)', fontSize: 10 }}
                 interval="preserveStartEnd"
               />
               <YAxis
                 yAxisId="value"
-                tick={{ fill: '#64748b', fontSize: 10 }}
+                tick={{ fill: 'var(--fg-3)', fontSize: 10 }}
                 tickFormatter={v => `${(v / 10000).toFixed(0)}萬`}
                 width={52}
               />
               <YAxis
                 yAxisId="daily"
                 orientation="right"
-                tick={{ fill: '#64748b', fontSize: 10 }}
+                tick={{ fill: 'var(--fg-3)', fontSize: 10 }}
                 tickFormatter={v => `${(v / 1000).toFixed(0)}K`}
                 width={44}
               />
               <Tooltip
-                contentStyle={{ background: '#1e293b', border: '1px solid #334155', borderRadius: 8, fontSize: 12 }}
+                contentStyle={{ background: 'var(--glass-strong)', border: '1px solid var(--edge)', borderRadius: 8, fontSize: 12 }}
                 formatter={(value, name, props) => {
                   if (name === '市值' || name === '成本') return [`$${formatTWD(Number(value))}`, name];
                   // 日漲跌：同時顯示金額與百分比
@@ -225,14 +225,14 @@ export default function Analysis() {
                   return `${pt.fullDate}　累積損益 ${pnl >= 0 ? '+' : ''}${formatTWD(pnl)}`;
                 }}
               />
-              <Legend formatter={v => <span style={{ color: '#94a3b8', fontSize: 11 }}>{v}</span>} />
+              <Legend formatter={v => <span style={{ color: 'var(--fg-2)', fontSize: 11 }}>{v}</span>} />
               {/* 成本基準虛線 */}
               <Line
                 yAxisId="value"
                 type="monotone"
                 dataKey="cost"
                 name="成本"
-                stroke="#64748b"
+                stroke="var(--fg-3)"
                 strokeWidth={1.5}
                 strokeDasharray="5 3"
                 dot={false}
@@ -273,10 +273,10 @@ export default function Analysis() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
         {/* Allocation Pie */}
-        <div className="bg-slate-900 rounded-xl border border-slate-800 p-4">
+        <div className="glass rounded-2xl p-4">
           {/* Header row */}
           <div className="flex items-center justify-between mb-3">
-            <div className="text-sm font-medium text-slate-300">持倉配置</div>
+            <div className="text-sm font-medium text-fg-2">持倉配置</div>
             <div className="flex gap-1">
               {(['all', 'etf', 'stock'] as const).map(t => (
                 <button
@@ -285,9 +285,9 @@ export default function Analysis() {
                   className={`px-2.5 py-1 text-xs rounded-lg transition-colors ${
                     pieTab === t
                       ? t === 'etf'   ? 'bg-emerald-600 text-white'
-                      : t === 'stock' ? 'bg-blue-600 text-white'
-                      : 'bg-slate-600 text-white'
-                      : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
+                      : t === 'stock' ? 'bg-accent text-white'
+                      : 'bg-glass-active text-fg'
+                      : 'bg-glass-hover text-fg-2 hover:bg-glass-active'
                   }`}
                 >
                   {t === 'all' ? '全部' : t === 'etf' ? 'ETF' : '個股'}
@@ -299,21 +299,21 @@ export default function Analysis() {
           {/* ETF vs 個股 比例摘要列 */}
           {totalValue > 0 && (
             <div className="mb-3">
-              <div className="flex justify-between text-xs text-slate-400 mb-1">
+              <div className="flex justify-between text-xs text-fg-2 mb-1">
                 <span className="flex items-center gap-1.5">
                   <span className="inline-block w-2 h-2 rounded-full bg-emerald-400" />
-                  ETF <span className="text-emerald-400 font-semibold">{etfPct}%</span>
-                  <span className="text-slate-600">({formatTWD(etfValue)})</span>
+                  ETF <span className="text-ok font-semibold">{etfPct}%</span>
+                  <span className="text-fg-3">({formatTWD(etfValue)})</span>
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <span className="text-slate-600">({formatTWD(stockValue)})</span>
-                  <span className="text-blue-400 font-semibold">{stockPct}%</span>
+                  <span className="text-fg-3">({formatTWD(stockValue)})</span>
+                  <span className="text-accent-text font-semibold">{stockPct}%</span>
                   個股
-                  <span className="inline-block w-2 h-2 rounded-full bg-blue-400" />
+                  <span className="inline-block w-2 h-2 rounded-full bg-accent" />
                 </span>
               </div>
               {/* 比例條 */}
-              <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+              <div className="w-full h-2 rounded-full bg-glass-hover overflow-hidden">
                 <div
                   className="h-full bg-emerald-500 rounded-full"
                   style={{ width: `${etfPct}%` }}
@@ -345,9 +345,9 @@ export default function Analysis() {
                       if (!active || !payload?.length) return null;
                       const d = payload[0].payload;
                       return (
-                        <div style={{ background: '#1e293b', border: '1px solid #334155', borderRadius: 8, padding: '8px 12px', fontSize: 12 }}>
-                          <div style={{ color: '#e2e8f0', fontWeight: 600 }}>{d.name} {d.fullName}</div>
-                          <div style={{ color: '#94a3b8', marginTop: 2 }}>
+                        <div style={{ background: 'var(--glass-strong)', border: '1px solid var(--edge)', borderRadius: 8, padding: '8px 12px', fontSize: 12 }}>
+                          <div style={{ color: 'var(--fg)', fontWeight: 600 }}>{d.name} {d.fullName}</div>
+                          <div style={{ color: 'var(--fg-2)', marginTop: 2 }}>
                             ${formatTWD(d.value)} <span style={{ color: '#60a5fa' }}>({d.pct}%)</span>
                           </div>
                         </div>
@@ -361,9 +361,9 @@ export default function Analysis() {
                 {activePieData.map((d, i) => (
                   <div key={d.name} className="flex items-center gap-1.5 min-w-0">
                     <span className="w-2 h-2 rounded-sm shrink-0" style={{ background: activeColors[i % activeColors.length] }} />
-                    <span className="text-xs text-slate-400 shrink-0">{d.name}</span>
-                    <span className="text-xs text-slate-600 truncate">{d.fullName}</span>
-                    <span className="text-xs text-slate-500 ml-auto shrink-0">{d.pct}%</span>
+                    <span className="text-xs text-fg-2 shrink-0">{d.name}</span>
+                    <span className="text-xs text-fg-3 truncate">{d.fullName}</span>
+                    <span className="text-xs text-fg-3 ml-auto shrink-0">{d.pct}%</span>
                   </div>
                 ))}
               </div>
@@ -372,21 +372,21 @@ export default function Analysis() {
         </div>
 
         {/* Yearly P&L */}
-        <div className="bg-slate-900 rounded-xl border border-slate-800 p-4">
-          <div className="text-sm font-medium text-slate-300 mb-3">年度損益</div>
+        <div className="glass rounded-2xl p-4">
+          <div className="text-sm font-medium text-fg-2 mb-3">年度損益</div>
           {chartData.length === 0 ? (
             <EmptyState />
           ) : (
             <ResponsiveContainer width="100%" height={260}>
               <BarChart data={chartData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="year" tick={{ fill: '#64748b', fontSize: 11 }} />
-                <YAxis tick={{ fill: '#64748b', fontSize: 11 }} tickFormatter={v => `${(v/1000).toFixed(0)}K`} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
+                <XAxis dataKey="year" tick={{ fill: 'var(--fg-3)', fontSize: 11 }} />
+                <YAxis tick={{ fill: 'var(--fg-3)', fontSize: 11 }} tickFormatter={v => `${(v/1000).toFixed(0)}K`} />
                 <Tooltip
-                  contentStyle={{ background: '#1e293b', border: '1px solid #334155', borderRadius: 8 }}
+                  contentStyle={{ background: 'var(--glass-strong)', border: '1px solid var(--edge)', borderRadius: 8 }}
                   formatter={(v) => [formatTWD(Number(v)), '']}
                 />
-                <Legend formatter={v => <span style={{ color: '#94a3b8', fontSize: 12 }}>{v}</span>} />
+                <Legend formatter={v => <span style={{ color: 'var(--fg-2)', fontSize: 12 }}>{v}</span>} />
                 <Bar dataKey="已實現損益" fill="#3b82f6" radius={[4, 4, 0, 0]} maxBarSize={48} />
                 <Bar dataKey="配息收入" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={48} />
               </BarChart>
@@ -397,12 +397,12 @@ export default function Analysis() {
 
       {/* Yearly table */}
       {yearlyPnl.length > 0 && (
-        <div className="bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-800 text-sm font-medium text-slate-300">年度損益表</div>
+        <div className="glass rounded-2xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-line text-sm font-medium text-fg-2">年度損益表</div>
           <div className="overflow-x-auto">
           <table className="w-full text-sm whitespace-nowrap">
             <thead>
-              <tr className="text-xs text-slate-500 border-b border-slate-800">
+              <tr className="text-xs text-fg-3 border-b border-line">
                 {['年度', '已實現損益', '配息收入', '合計', '交易筆數'].map(h => (
                   <th key={h} className="px-4 py-2 text-right first:text-left">{h}</th>
                 ))}
@@ -410,16 +410,16 @@ export default function Analysis() {
             </thead>
             <tbody>
               {yearlyPnl.map(y => (
-                <tr key={y.year} className="border-b border-slate-800/50 hover:bg-slate-800/20">
-                  <td className="px-4 py-3 font-medium text-slate-100">{y.year}</td>
+                <tr key={y.year} className="border-b border-line hover:bg-glass-hover">
+                  <td className="px-4 py-3 font-medium text-fg">{y.year}</td>
                   <td className="px-4 py-3 text-right">
                     <CurrencyDisplay value={y.realizedPnl} showSign colorize />
                   </td>
-                  <td className="px-4 py-3 text-right text-emerald-400">{formatTWD(y.dividendIncome)}</td>
+                  <td className="px-4 py-3 text-right text-ok">{formatTWD(y.dividendIncome)}</td>
                   <td className="px-4 py-3 text-right font-medium">
                     <CurrencyDisplay value={y.realizedPnl + y.dividendIncome} showSign colorize />
                   </td>
-                  <td className="px-4 py-3 text-right text-slate-400">{y.totalTxns}</td>
+                  <td className="px-4 py-3 text-right text-fg-2">{y.totalTxns}</td>
                 </tr>
               ))}
             </tbody>
@@ -438,13 +438,13 @@ function StatCard({ label, value, colorize = false, highlight = false }: {
     <div className={clsx(
       'border rounded-xl px-4 py-4',
       highlight
-        ? 'bg-slate-800 border-slate-600'
-        : 'bg-slate-900 border-slate-800'
+        ? 'glass-input'
+        : 'glass'
     )}>
-      <div className="text-xs text-slate-500 mb-1">{label}</div>
+      <div className="text-xs text-fg-3 mb-1">{label}</div>
       <div className="text-lg font-bold">
         <CurrencyDisplay value={value} showSign colorize={colorize} />
-        <span className="text-xs text-slate-500 ml-1">TWD</span>
+        <span className="text-xs text-fg-3 ml-1">TWD</span>
       </div>
     </div>
   );
@@ -455,5 +455,5 @@ function Shell({ children }: { children: React.ReactNode }) {
 }
 
 function EmptyState() {
-  return <div className="h-48 flex items-center justify-center text-slate-500 text-sm">尚無資料</div>;
+  return <div className="h-48 flex items-center justify-center text-fg-3 text-sm">尚無資料</div>;
 }

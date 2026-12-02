@@ -7,9 +7,9 @@ import { api } from '../../api';
 
 const TYPE_LABELS: Record<TxnType, string> = { BUY: '買入', SELL: '賣出', DIVIDEND: '配息' };
 const TYPE_COLORS: Record<TxnType, string> = {
-  BUY:      'text-blue-400',
-  SELL:     'text-red-400',
-  DIVIDEND: 'text-amber-400',
+  BUY:      'text-accent-text',
+  SELL:     'text-bad',
+  DIVIDEND: 'text-warn',
 };
 
 export default function Transactions() {
@@ -49,7 +49,7 @@ export default function Transactions() {
   return (
     <div className="p-4 md:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <h1 className="text-xl font-bold text-slate-100">交易紀錄</h1>
+        <h1 className="text-xl font-bold text-fg">交易紀錄</h1>
         <div className="flex gap-2">
           <button
             onClick={() => setShowDividendForm(true)}
@@ -59,7 +59,7 @@ export default function Transactions() {
           </button>
           <button
             onClick={() => setShowForm(true)}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded-lg transition-colors font-medium"
+            className="px-4 py-2 bg-accent hover:bg-accent-hover text-white text-sm rounded-lg transition-colors font-medium"
           >
             + 新增交易
           </button>
@@ -71,7 +71,7 @@ export default function Transactions() {
         <select
           value={filterCode}
           onChange={e => setFilterCode(e.target.value)}
-          className="bg-slate-800 border border-slate-700 text-slate-200 text-sm rounded-lg px-3 py-2 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          className="text-sm rounded-lg px-3 py-2 focus:outline-none glass-input"
         >
           <option value="">全部股票</option>
           {stocks.map(s => <option key={s.code} value={s.code}>{s.code} {s.name}</option>)}
@@ -79,7 +79,7 @@ export default function Transactions() {
         <select
           value={filterType}
           onChange={e => setFilterType(e.target.value as TxnType | '')}
-          className="bg-slate-800 border border-slate-700 text-slate-200 text-sm rounded-lg px-3 py-2 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          className="text-sm rounded-lg px-3 py-2 focus:outline-none glass-input"
         >
           <option value="">全部類型</option>
           <option value="BUY">買入</option>
@@ -89,26 +89,26 @@ export default function Transactions() {
       </div>
 
       {loading ? (
-        <p className="text-slate-400 text-sm">載入中...</p>
+        <p className="text-fg-2 text-sm">載入中...</p>
       ) : txns.length === 0 ? (
-        <div className="text-center py-16 text-slate-500">
+        <div className="text-center py-16 text-fg-3">
           <div className="text-4xl mb-3">≡</div>
           <p className="text-sm">尚無交易紀錄</p>
         </div>
       ) : (
-        <div className="bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
+        <div className="glass rounded-2xl overflow-hidden">
           {/* 手機：卡片 */}
-          <div className="md:hidden divide-y divide-slate-800">
+          <div className="md:hidden divide-y divide-line">
             {txns.map(t => (
               <div key={t.id} className="px-4 py-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 text-sm">
                       <span className={clsx('font-medium', TYPE_COLORS[t.type])}>{TYPE_LABELS[t.type]}</span>
-                      <span className="font-medium text-slate-100">{t.stockCode}</span>
-                      <span className="text-xs text-slate-500 truncate">{stockMap.get(t.stockCode)?.name ?? ''}</span>
+                      <span className="font-medium text-fg">{t.stockCode}</span>
+                      <span className="text-xs text-fg-3 truncate">{stockMap.get(t.stockCode)?.name ?? ''}</span>
                     </div>
-                    <div className="text-xs text-slate-500 mt-0.5">
+                    <div className="text-xs text-fg-3 mt-0.5">
                       {t.date}・{t.shares.toLocaleString()} 股 × {formatTWD(t.pricePerShare, 2)}
                     </div>
                   </div>
@@ -116,14 +116,14 @@ export default function Transactions() {
                     <CurrencyDisplay value={t.netAmount} colorize showSign />
                   </div>
                 </div>
-                <div className="flex items-center justify-between mt-1.5 text-xs text-slate-500">
+                <div className="flex items-center justify-between mt-1.5 text-xs text-fg-3">
                   <span className="truncate">
                     手續費 {formatTWD(t.brokerageFee)}{t.transactionTax ? `・證交稅 ${formatTWD(t.transactionTax)}` : ''}
                     {t.notes ? `・${t.notes}` : ''}
                   </span>
                   <span className="flex gap-4 shrink-0 ml-3">
-                    <button onClick={() => setEditingTxn(t)} className="text-blue-400">編輯</button>
-                    <button onClick={() => handleDelete(t.id)} className="text-slate-500">刪除</button>
+                    <button onClick={() => setEditingTxn(t)} className="text-accent-text">編輯</button>
+                    <button onClick={() => handleDelete(t.id)} className="text-fg-3">刪除</button>
                   </span>
                 </div>
               </div>
@@ -133,7 +133,7 @@ export default function Transactions() {
           <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-xs text-slate-500 border-b border-slate-800">
+              <tr className="text-xs text-fg-3 border-b border-line">
                 {['日期', '股票', '類型', '股數', '單價', '手續費', '證交稅', '淨金額', '備註', ''].map(h => (
                   <th key={h} className="px-4 py-3 text-right first:text-left last:text-right">{h}</th>
                 ))}
@@ -141,27 +141,27 @@ export default function Transactions() {
             </thead>
             <tbody>
               {txns.map(t => (
-                <tr key={t.id} className="border-b border-slate-800/50 hover:bg-slate-800/20 transition-colors">
-                  <td className="px-4 py-3 text-slate-400">{t.date}</td>
+                <tr key={t.id} className="border-b border-line hover:bg-glass-hover transition-colors">
+                  <td className="px-4 py-3 text-fg-2">{t.date}</td>
                   <td className="px-4 py-3">
-                    <div className="font-medium text-slate-100">{t.stockCode}</div>
-                    <div className="text-xs text-slate-500">
+                    <div className="font-medium text-fg">{t.stockCode}</div>
+                    <div className="text-xs text-fg-3">
                       {stockMap.get(t.stockCode)?.name ?? ''}
                     </div>
                   </td>
                   <td className="px-4 py-3 text-right">
                     <span className={clsx('font-medium', TYPE_COLORS[t.type])}>{TYPE_LABELS[t.type]}</span>
                   </td>
-                  <td className="px-4 py-3 text-right text-slate-200">{t.shares.toLocaleString()}</td>
-                  <td className="px-4 py-3 text-right text-slate-200">{formatTWD(t.pricePerShare, 2)}</td>
-                  <td className="px-4 py-3 text-right text-slate-400">{formatTWD(t.brokerageFee)}</td>
-                  <td className="px-4 py-3 text-right text-slate-400">{formatTWD(t.transactionTax)}</td>
+                  <td className="px-4 py-3 text-right text-fg">{t.shares.toLocaleString()}</td>
+                  <td className="px-4 py-3 text-right text-fg">{formatTWD(t.pricePerShare, 2)}</td>
+                  <td className="px-4 py-3 text-right text-fg-2">{formatTWD(t.brokerageFee)}</td>
+                  <td className="px-4 py-3 text-right text-fg-2">{formatTWD(t.transactionTax)}</td>
                   <td className="px-4 py-3 text-right">
                     <CurrencyDisplay value={t.netAmount} colorize showSign />
                   </td>
                   <td className="px-4 py-3 text-right">
                     {t.notes ? (
-                      <span className="text-xs text-slate-500 max-w-[100px] truncate inline-block" title={t.notes}>
+                      <span className="text-xs text-fg-3 max-w-[100px] truncate inline-block" title={t.notes}>
                         {t.notes}
                       </span>
                     ) : null}
@@ -170,13 +170,13 @@ export default function Transactions() {
                     <div className="flex items-center justify-end gap-3">
                       <button
                         onClick={() => setEditingTxn(t)}
-                        className="text-slate-500 hover:text-blue-400 transition-colors text-xs"
+                        className="text-fg-3 hover:text-accent-text transition-colors text-xs"
                       >
                         編輯
                       </button>
                       <button
                         onClick={() => handleDelete(t.id)}
-                        className="text-slate-600 hover:text-red-400 transition-colors text-xs"
+                        className="text-fg-3 hover:text-bad transition-colors text-xs"
                       >
                         刪除
                       </button>
@@ -292,14 +292,14 @@ function TransactionForm({ stocks, editingTxn, onClose, onSaved }: {
     }
   }
 
-  const inputClass = 'w-full bg-slate-800 border border-slate-700 text-slate-200 text-sm rounded-lg px-3 py-2 focus:outline-none focus:ring-1 focus:ring-blue-500 placeholder:text-slate-600';
+  const inputClass = 'w-full text-sm rounded-lg px-3 py-2 focus:outline-none placeholder:text-fg-3 glass-input';
 
   return (
     <Modal title={isEdit ? '編輯交易' : '新增交易'} onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Stock selector */}
         <div>
-          <label className="block text-xs text-slate-400 mb-1.5">股票</label>
+          <label className="block text-xs text-fg-2 mb-1.5">股票</label>
           {isEdit ? (
             // 編輯模式：可改成其他已建立的股票（例如記錯檔）；已被部分賣出的買入會被擋下並說明原因
             <>
@@ -307,7 +307,7 @@ function TransactionForm({ stocks, editingTxn, onClose, onSaved }: {
                 {stocks.map(s => <option key={s.code} value={s.code}>{s.code} — {s.name}</option>)}
               </select>
               {stockCode !== editingTxn?.stockCode && (
-                <p className="text-xs text-amber-300 mt-1.5">
+                <p className="text-xs text-warn mt-1.5">
                   會把這筆交易從 {editingTxn?.stockCode} 移到 {stockCode}；持股與損益會一併重算。
                 </p>
               )}
@@ -357,7 +357,7 @@ function TransactionForm({ stocks, editingTxn, onClose, onSaved }: {
 
         {/* Type */}
         <div>
-          <label className="block text-xs text-slate-400 mb-1.5">交易類型</label>
+          <label className="block text-xs text-fg-2 mb-1.5">交易類型</label>
           <div className="flex gap-2">
             {(['BUY', 'SELL', 'DIVIDEND'] as TxnType[]).map(t => (
               <button
@@ -367,10 +367,10 @@ function TransactionForm({ stocks, editingTxn, onClose, onSaved }: {
                 className={clsx(
                   'flex-1 py-2 rounded-lg text-sm font-medium transition-colors',
                   type === t
-                    ? t === 'BUY' ? 'bg-blue-600 text-white'
+                    ? t === 'BUY' ? 'bg-accent text-white'
                     : t === 'SELL' ? 'bg-red-600 text-white'
                     : 'bg-amber-600 text-white'
-                    : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
+                    : 'bg-glass-hover text-fg-2 hover:bg-glass-active'
                 )}
               >
                 {TYPE_LABELS[t]}
@@ -382,11 +382,11 @@ function TransactionForm({ stocks, editingTxn, onClose, onSaved }: {
         {/* Date & Shares & Price */}
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           <div>
-            <label className="block text-xs text-slate-400 mb-1.5">日期</label>
+            <label className="block text-xs text-fg-2 mb-1.5">日期</label>
             <input type="date" value={date} onChange={e => setDate(e.target.value)} className={inputClass} />
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1.5">
+            <label className="block text-xs text-fg-2 mb-1.5">
               {type === 'DIVIDEND' ? '持股數' : '股數'}
             </label>
             <input
@@ -398,7 +398,7 @@ function TransactionForm({ stocks, editingTxn, onClose, onSaved }: {
             />
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1.5">
+            <label className="block text-xs text-fg-2 mb-1.5">
               {type === 'DIVIDEND' ? '每股配息 (TWD)' : '單價 (TWD)'}
             </label>
             <input
@@ -415,7 +415,7 @@ function TransactionForm({ stocks, editingTxn, onClose, onSaved }: {
         {type !== 'DIVIDEND' && (
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs text-slate-400 mb-1.5">手續費 (TWD)</label>
+              <label className="block text-xs text-fg-2 mb-1.5">手續費 (TWD)</label>
               <input
                 type="number" min="0"
                 value={brokerageFee} onChange={e => setBrokerageFee(e.target.value)}
@@ -424,7 +424,7 @@ function TransactionForm({ stocks, editingTxn, onClose, onSaved }: {
               />
             </div>
             <div>
-              <label className="block text-xs text-slate-400 mb-1.5">證交稅 (TWD)</label>
+              <label className="block text-xs text-fg-2 mb-1.5">證交稅 (TWD)</label>
               <input
                 type="number" min="0"
                 value={tax} onChange={e => setTax(e.target.value)}
@@ -436,9 +436,9 @@ function TransactionForm({ stocks, editingTxn, onClose, onSaved }: {
           </div>
         )}
         {type === 'DIVIDEND' && (shares && price) && (
-          <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2 text-xs text-slate-400">
+          <div className="bg-warn/10 border border-warn/40 rounded-lg px-3 py-2 text-xs text-fg-2">
             配息收入預估：
-            <span className="text-amber-400 font-semibold ml-1">
+            <span className="text-warn font-semibold ml-1">
               +{((Number(shares) || 0) * (Number(price) || 0)).toLocaleString('zh-TW', { maximumFractionDigits: 0 })} TWD
             </span>
           </div>
@@ -446,7 +446,7 @@ function TransactionForm({ stocks, editingTxn, onClose, onSaved }: {
 
         {/* Notes */}
         <div>
-          <label className="block text-xs text-slate-400 mb-1.5">備註 (選填)</label>
+          <label className="block text-xs text-fg-2 mb-1.5">備註 (選填)</label>
           <input
             value={notes} onChange={e => setNotes(e.target.value)}
             placeholder="例：除息前最後一日"
@@ -454,18 +454,18 @@ function TransactionForm({ stocks, editingTxn, onClose, onSaved }: {
           />
         </div>
 
-        {error && <p className="text-red-400 text-xs">{error}</p>}
+        {error && <p className="text-bad text-xs">{error}</p>}
 
         <div className="flex gap-3 pt-1">
-          <button type="button" onClick={onClose} className="flex-1 py-2 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 text-sm transition-colors">
+          <button type="button" onClick={onClose} className="flex-1 py-2 rounded-lg bg-glass-hover text-fg-2 hover:bg-glass-active text-sm transition-colors">
             取消
           </button>
           <button
             type="submit"
             disabled={saving}
             className={clsx(
-              'flex-1 py-2 rounded-lg text-white text-sm font-medium transition-colors disabled:opacity-50',
-              isEdit ? 'bg-amber-600 hover:bg-amber-500' : 'bg-blue-600 hover:bg-blue-500'
+              'flex-1 py-2 rounded-lg text-fg text-sm font-medium transition-colors disabled:opacity-50',
+              isEdit ? 'bg-amber-600 hover:bg-amber-500' : 'bg-accent hover:bg-accent-hover'
             )}
           >
             {saving ? '儲存中...' : isEdit ? '確認修改' : '確認新增'}
@@ -529,35 +529,35 @@ function DividendSyncModal({ onClose, onImported }: {
       {/* Loading */}
       {phase === 'loading' && (
         <div className="py-12 text-center">
-          <div className="text-slate-400 text-sm mb-2">正在從 Yahoo Finance 抓取配息資料...</div>
-          <div className="text-slate-500 text-xs">這可能需要幾秒鐘</div>
+          <div className="text-fg-2 text-sm mb-2">正在從 Yahoo Finance 抓取配息資料...</div>
+          <div className="text-fg-3 text-xs">這可能需要幾秒鐘</div>
         </div>
       )}
 
       {/* Preview */}
       {phase === 'preview' && (
         <>
-          {error && <p className="text-red-400 text-xs mb-3">{error}</p>}
+          {error && <p className="text-bad text-xs mb-3">{error}</p>}
 
           {items.length === 0 ? (
             <div className="py-10 text-center">
               <div className="text-3xl mb-3">✅</div>
-              <p className="text-slate-300 text-sm font-medium">配息紀錄已是最新</p>
-              <p className="text-slate-500 text-xs mt-1">沒有發現新的配息事件</p>
+              <p className="text-fg-2 text-sm font-medium">配息紀錄已是最新</p>
+              <p className="text-fg-3 text-xs mt-1">沒有發現新的配息事件</p>
             </div>
           ) : (
             <>
-              <p className="text-slate-400 text-xs mb-3">
-                發現 <span className="text-amber-400 font-semibold">{items.length}</span> 筆尚未記錄的配息，請確認後匯入：
+              <p className="text-fg-2 text-xs mb-3">
+                發現 <span className="text-warn font-semibold">{items.length}</span> 筆尚未記錄的配息，請確認後匯入：
               </p>
-              <div className="max-h-80 overflow-y-auto rounded-lg border border-slate-800 divide-y divide-slate-800">
+              <div className="max-h-80 overflow-y-auto rounded-lg border border-line divide-y divide-line">
                 {items.map((item, i) => {
                   const key = `${item.stockCode}-${item.date}-${i}`;
                   const checked = selected.has(key);
                   return (
                     <label key={key} className={clsx(
                       'flex items-center gap-3 px-4 py-3 cursor-pointer transition-colors',
-                      checked ? 'bg-slate-800/30' : 'bg-transparent opacity-50'
+                      checked ? 'bg-glass' : 'bg-transparent opacity-50'
                     )}>
                       <input
                         type="checkbox"
@@ -567,15 +567,15 @@ function DividendSyncModal({ onClose, onImported }: {
                       />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="text-slate-100 text-sm font-medium">{item.stockCode}</span>
-                          <span className="text-slate-500 text-xs">{item.stockName}</span>
-                          <span className="text-slate-500 text-xs ml-auto">{item.date}</span>
+                          <span className="text-fg text-sm font-medium">{item.stockCode}</span>
+                          <span className="text-fg-3 text-xs">{item.stockName}</span>
+                          <span className="text-fg-3 text-xs ml-auto">{item.date}</span>
                         </div>
-                        <div className="flex items-center gap-1 mt-0.5 text-xs text-slate-500">
+                        <div className="flex items-center gap-1 mt-0.5 text-xs text-fg-3">
                           <span>{item.sharesHeld.toLocaleString()} 股</span>
                           <span>×</span>
                           <span>${item.perShare}/股</span>
-                          <span className="ml-auto text-amber-400 font-semibold">
+                          <span className="ml-auto text-warn font-semibold">
                             +{formatTWD(item.total)}
                           </span>
                         </div>
@@ -586,15 +586,15 @@ function DividendSyncModal({ onClose, onImported }: {
               </div>
 
               {/* Total */}
-              <div className="mt-3 bg-amber-500/10 border border-amber-500/20 rounded-lg px-4 py-2 flex justify-between items-center">
-                <span className="text-slate-400 text-sm">選取 {selected.size} / {items.length} 筆，總配息</span>
-                <span className="text-amber-400 font-bold">+{formatTWD(totalSelected)}</span>
+              <div className="mt-3 bg-warn/10 border border-warn/40 rounded-lg px-4 py-2 flex justify-between items-center">
+                <span className="text-fg-2 text-sm">選取 {selected.size} / {items.length} 筆，總配息</span>
+                <span className="text-warn font-bold">+{formatTWD(totalSelected)}</span>
               </div>
             </>
           )}
 
           <div className="flex gap-3 mt-4">
-            <button onClick={onClose} className="flex-1 py-2 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 text-sm transition-colors">
+            <button onClick={onClose} className="flex-1 py-2 rounded-lg bg-glass-hover text-fg-2 hover:bg-glass-active text-sm transition-colors">
               取消
             </button>
             {items.length > 0 && (
@@ -607,7 +607,7 @@ function DividendSyncModal({ onClose, onImported }: {
               </button>
             )}
             {items.length === 0 && (
-              <button onClick={onClose} className="flex-1 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium transition-colors">
+              <button onClick={onClose} className="flex-1 py-2 rounded-lg bg-accent hover:bg-accent-hover text-white text-sm font-medium transition-colors">
                 確認
               </button>
             )}
@@ -618,7 +618,7 @@ function DividendSyncModal({ onClose, onImported }: {
       {/* Importing */}
       {phase === 'importing' && (
         <div className="py-12 text-center">
-          <div className="text-slate-400 text-sm">匯入中...</div>
+          <div className="text-fg-2 text-sm">匯入中...</div>
         </div>
       )}
 
@@ -626,10 +626,10 @@ function DividendSyncModal({ onClose, onImported }: {
       {phase === 'done' && (
         <div className="py-10 text-center">
           <div className="text-3xl mb-3">🎉</div>
-          <p className="text-slate-100 text-sm font-medium">成功匯入 {importedCount} 筆配息</p>
+          <p className="text-fg text-sm font-medium">成功匯入 {importedCount} 筆配息</p>
           <button
             onClick={onImported}
-            className="mt-4 px-6 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium transition-colors"
+            className="mt-4 px-6 py-2 rounded-lg bg-accent hover:bg-accent-hover text-white text-sm font-medium transition-colors"
           >
             完成
           </button>
