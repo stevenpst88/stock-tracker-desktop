@@ -2,6 +2,7 @@ import type { IPriceProvider } from '../providers/IPriceProvider.ts';
 import type { QuoteData, PriceHistoryPoint } from '../../shared/types.ts';
 import type { DbExecutor } from '../db/types.ts';
 import { getSetting } from './settings.ts';
+import { isQuoteStale } from '../../shared/twHours.ts';
 
 interface CacheRow {
   stock_code: string;
@@ -61,9 +62,9 @@ export class PriceService {
     return Number((await getSetting(this.db, 'cache_ttl_seconds')) ?? '900');
   }
 
+  /** 盤中 TTL 自動壓到 15 秒；盤中抓的快取收盤後視為過期（細節見 shared/twHours.ts） */
   private isStale(fetchedAt: string, ttl: number): boolean {
-    const ageMs = Date.now() - new Date(fetchedAt).getTime();
-    return ageMs > ttl * 1000;
+    return isQuoteStale(new Date(fetchedAt).getTime(), ttl);
   }
 
   async getPrice(stockCode: string): Promise<QuoteData> {

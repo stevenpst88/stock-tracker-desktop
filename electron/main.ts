@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog } from 'electron';
 import path from 'path';
 import { initDatabase } from './database/index';
 import { registerHandlers } from './ipc/handlers';
-import { YahooFinanceProvider } from '../server/providers/yahooFinanceProvider.ts';
+import { TwQuoteProvider } from '../server/providers/twQuoteProvider.ts';
 import { PriceService } from '../server/services/prices.ts';
 import { MarketService } from '../server/services/market.ts';
 
@@ -66,7 +66,7 @@ app.whenReady().then(async () => {
     console.log('[Main] Initializing database...');
     const db = await initDatabase();
     console.log('[Main] Database initialized');
-    const provider = new YahooFinanceProvider();
+    const provider = new TwQuoteProvider();
     const priceService = new PriceService(db, provider);
     registerHandlers(priceService, new MarketService(provider));
     console.log('[Main] Handlers registered');

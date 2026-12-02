@@ -3,6 +3,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createLibsqlDb } from '../db/libsqlAdapter.ts';
 import { YahooFinanceProvider } from '../providers/yahooFinanceProvider.ts';
+import { TwQuoteProvider } from '../providers/twQuoteProvider.ts';
 import { createApiHandler } from './router.ts';
 import { lazyContext } from './context.ts';
 
@@ -34,7 +35,7 @@ const baseContext = lazyContext(
     if (!url) throw new Error('伺服器尚未設定 TURSO_DATABASE_URL');
     return createLibsqlDb({ url, authToken: process.env.TURSO_AUTH_TOKEN });
   },
-  () => new YahooFinanceProvider(),
+  () => new TwQuoteProvider(),
 );
 
 let diagnosed = false;
@@ -61,4 +62,4 @@ export default function vercelHandler(req: IncomingMessage, res: ServerResponse)
 }
 
 // 測試用：讓 scripts/test-web-bundle.mts 能對打包後的檔案注入本機 DB
-export { createApiHandler, lazyContext, YahooFinanceProvider };
+export { createApiHandler, lazyContext, YahooFinanceProvider, TwQuoteProvider };

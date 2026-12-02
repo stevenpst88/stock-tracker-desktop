@@ -111,6 +111,8 @@ export interface PortfolioSummary {
   dayChange: number;
   holdings: HoldingSummary[];
   pricesLastUpdated: string;
+  /** 任何一檔報價是 Yahoo 延遲報價（證交所即時抓不到）時為 true */
+  pricesDelayed?: boolean;
 }
 
 export interface PriceHistoryPoint {
