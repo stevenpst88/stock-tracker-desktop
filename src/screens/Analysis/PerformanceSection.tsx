@@ -78,33 +78,33 @@ export default function PerformanceSection() {
             如果同樣的買賣時間與金額，改成買下面的標的（對照用）
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm whitespace-nowrap">
+            <table className="w-full text-sm">
               <thead className="text-xs text-slate-500">
                 <tr>
                   <th className="text-left font-normal py-1 pr-4">標的</th>
                   <th className="text-right font-normal px-3">年化</th>
-                  <th className="text-right font-normal px-3">累計</th>
-                  <th className="text-right font-normal pl-3">與你相比</th>
+                  <th className="text-right font-normal pl-3">累計</th>
                 </tr>
               </thead>
               <tbody>
                 <tr className="border-t border-slate-800">
                   <td className="py-1.5 pr-4 text-slate-200">你的投資組合</td>
                   <td className={clsx('text-right px-3 tabular-nums', tone(tooShort ? null : perf.xirr))}>{tooShort ? '—' : pct(perf.xirr)}</td>
-                  <td className={clsx('text-right px-3 tabular-nums', tone(perf.totalReturnPct))}>{pct(perf.totalReturnPct)}</td>
-                  <td className="text-right pl-3 text-slate-500">—</td>
+                  <td className={clsx('text-right pl-3 tabular-nums', tone(perf.totalReturnPct))}>{pct(perf.totalReturnPct)}</td>
                 </tr>
                 {perf.benchmarks.map(b => {
                   const diff = !tooShort && perf.xirr != null && b.xirr != null ? perf.xirr - b.xirr
                     : perf.totalReturnPct != null && b.returnPct != null ? perf.totalReturnPct - b.returnPct : null;
                   return (
                     <tr key={b.key} className="border-t border-slate-800">
-                      <td className="py-1.5 pr-4 text-slate-300">{b.label}</td>
-                      <td className={clsx('text-right px-3 tabular-nums', tone(tooShort ? null : b.xirr))}>{tooShort ? '—' : pct(b.xirr)}</td>
-                      <td className={clsx('text-right px-3 tabular-nums', tone(b.returnPct))}>{pct(b.returnPct)}</td>
-                      <td className={clsx('text-right pl-3 tabular-nums', tone(diff))}>
-                        {diff == null ? '—' : `${diff > 0 ? '領先' : diff < 0 ? '落後' : '持平'} ${Math.abs(diff * 100).toFixed(2)} 個百分點`}
+                      <td className="py-1.5 pr-4 text-slate-300">
+                        {b.label}
+                        <div className={clsx('text-xs tabular-nums', tone(diff))}>
+                          {diff == null ? '無法比較' : `你${diff > 0 ? '領先' : diff < 0 ? '落後' : '持平'} ${Math.abs(diff * 100).toFixed(2)} 個百分點`}
+                        </div>
                       </td>
+                      <td className={clsx('text-right px-3 tabular-nums', tone(tooShort ? null : b.xirr))}>{tooShort ? '—' : pct(b.xirr)}</td>
+                      <td className={clsx('text-right pl-3 tabular-nums', tone(b.returnPct))}>{pct(b.returnPct)}</td>
                     </tr>
                   );
                 })}

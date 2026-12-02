@@ -54,6 +54,13 @@
 - 雷達：fetch-inst 改 Vercel Cron + 批次寫入（batch 每次數百列），注意 function 時限。
 - AI：key 移到環境變數，經 server 代理呼叫。
 
+## 績效指標（2026-12-02）
+- 分析頁新增「績效」區塊：年化報酬率（XIRR，含／不含配息）、總報酬金額與累計報酬率，並對照「同樣買賣時間與金額改買 0050（配息再投入）／加權指數（僅價格）」。
+- 純計算在 `shared/performance.ts`（`xirr` 二分法、`summarizeFlows`、`simulateBenchmark`）；`server/services/performance.ts` 用 `transactions.net_amount` 當現金流、`buildPortfolioSummary().totalValue` 當期末淨值；API `GET /api/portfolio/performance`（桌面 IPC 同名）。
+- 基準資料（0050 日價與配息、加權日 K）記憶體快取 5 分鐘，頁面載入才抓；`MarketService.getBarsRange` 提供任意起迄日 K。
+- 驗證：以正式資料的快照複本實跑，總報酬與分析頁既有「已實現＋配息＋未實現」一致，XIRR 與獨立的 Python 重算一致。
+- 限制：配息日用除息日、未扣扣繳／二代健保；配股未建模；DB 之前的歷史不在內；期間 < 30 天不顯示年化。
+
 ## 開放問題（實作中遇到再問使用者）
 - Vercel 方案（Hobby / Pro）→ 影響 function 時限與 Cron 次數。
 - 自訂網域？
