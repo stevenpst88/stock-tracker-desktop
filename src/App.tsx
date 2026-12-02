@@ -26,7 +26,7 @@ export default function App() {
 
         {/* ── 全寬 Title Bar（三指拖動在此生效）；網頁版手機上隱藏，省空間 ── */}
         <div
-          className={`h-11 shrink-0 items-center ${isWeb ? 'hidden md:flex' : 'flex'}`}
+          className={`h-11 shrink-0 items-center ${isWeb ? 'hidden desk:flex' : 'flex'}`}
           style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
         >
           {/* 桌面版左側留 80px 給紅黃綠按鈕 */}
@@ -41,7 +41,8 @@ export default function App() {
         <div className="flex flex-1 overflow-hidden">
           <Sidebar />
           {/* 手機：底部導覽列佔的高度（含 iPhone 底部安全區）要留白 */}
-          <main className="flex-1 overflow-y-auto pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-0">
+          <main className="flex-1 overflow-y-auto pb-[calc(5.5rem+env(safe-area-inset-bottom))] desk:pb-0">
+            <div className="max-w-3xl mx-auto desk:max-w-none">
             <Routes>
               <Route path="/" element={<Dashboard />} />
               <Route path="/holdings" element={<Holdings />} />
@@ -53,6 +54,7 @@ export default function App() {
               <Route path="/settings" element={<Settings />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
+            </div>
           </main>
         </div>
         <BottomNav />

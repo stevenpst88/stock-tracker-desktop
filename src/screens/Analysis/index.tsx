@@ -451,7 +451,7 @@ function StatCard({ label, value, colorize = false, highlight = false }: {
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="p-4 md:p-6">{children}</div>;
+  return <div className="p-4 desk:p-6">{children}</div>;
 }
 
 function EmptyState() {

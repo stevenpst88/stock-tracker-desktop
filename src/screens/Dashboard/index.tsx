@@ -157,7 +157,7 @@ export default function Dashboard() {
 }
 
 function PageShell({ children }: { children: React.ReactNode }) {
-  return <div className="p-4 md:p-6"><MarketStrip />{children}</div>;
+  return <div className="p-4 desk:p-6"><MarketStrip />{children}</div>;
 }
 
 function SummaryCard({ label, value, suffix = '', showSign = false, colorize = false }: {

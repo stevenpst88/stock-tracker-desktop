@@ -22,7 +22,7 @@ export default function Sidebar() {
     if (isWeb) webAuth.me().then(m => setUser(m.user)).catch(() => {});
   }, []);
   return (
-    <aside className="hidden md:flex w-52 flex-col glass rounded-2xl m-3 mt-1 mr-0 shrink-0">
+    <aside className="hidden desk:flex w-52 flex-col glass rounded-2xl m-3 mt-1 mr-0 shrink-0">
       <nav className="flex-1 px-2 py-2 space-y-1">
         {NAV_LINKS.map(l => (
           <NavLink

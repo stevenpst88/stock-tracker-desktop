@@ -81,6 +81,10 @@
   --bad: #d92d20;
 }
 
+/* 桌面版面（側欄＋表格）：視窗 ≥768px 且主要輸入是滑鼠／觸控板。
+   iPad／平板（觸控為主）即使橫放很寬，也用手機版面（底部導覽＋卡片列表）。 */
+@custom-variant desk (@media (min-width: 48rem) and (pointer: fine));
+
 @theme inline {
   --color-up: var(--up-ui);
   --color-down: var(--down-ui);
@@ -109,6 +113,11 @@
   }
   html {
     background: var(--theme-color);
+  }
+  /* 大螢幕：基準字級隨視窗寬度緩慢放大（1440px 起，1920px≈18.9px，上限 22px），
+     Tailwind 的間距、字級、寬度都是 rem，整個介面會一起等比放大，不會在寬螢幕上顯得小又空 */
+  @media (min-width: 1440px) {
+    html { font-size: clamp(16px, calc(16px + (100vw - 1440px) * 0.006), 22px); }
   }
   body {
     margin: 0;

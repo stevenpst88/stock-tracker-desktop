@@ -56,11 +56,11 @@ export default function Holdings() {
       ) : (
         <div className="glass rounded-2xl overflow-hidden">
           {/* 手機：卡片 */}
-          <div className="md:hidden divide-y divide-line">
+          <div className="desk:hidden divide-y divide-line">
             {holdings.map(h => <HoldingCard key={h.stockCode} h={h} />)}
           </div>
           {/* 平板／電腦：表格 */}
-          <div className="hidden md:block overflow-x-auto">
+          <div className="hidden desk:block overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-xs text-fg-3 border-b border-line bg-glass">
@@ -251,5 +251,5 @@ function HoldingRow({ h, expanded, onToggle }: { h: HoldingSummary; expanded: bo
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="p-4 md:p-6">{children}</div>;
+  return <div className="p-4 desk:p-6">{children}</div>;
 }
