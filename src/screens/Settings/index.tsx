@@ -8,6 +8,7 @@ import { api, isWeb } from '../../api';
 import { UPDOWN_PRESETS, isHexColor, useUpDownSettings } from '../../theme/UpDownColors';
 import type { UpDown } from '../../theme/UpDownColors';
 import type { FeeRecalcPreview, FeeRecalcResult } from '../../../server/services/fees.ts';
+import ReconcileSection from './Reconcile';
 
 const CASH_KEY = 'rules_holding_cash_twd';
 
@@ -22,6 +23,7 @@ export default function Settings() {
       <h1 className="text-xl font-bold text-slate-100">設定</h1>
       <UpDownSection />
       <FeeSection />
+      <ReconcileSection Section={Section} />
       <DataPortabilitySection />
       <ClassificationSection />
       <CashSection />

@@ -15,6 +15,7 @@ import { buildPortfolioSummary, buildPortfolioHistory } from '../services/portfo
 import { previewDividendSync } from '../services/dividends.ts';
 import { runRulesCheck } from '../services/rules.ts';
 import { applyFeeRecalc, previewFeeRecalc } from '../services/fees.ts';
+import { applyReconcile, buildReconcilePlan } from '../services/reconcile.ts';
 import { getSetting, setSetting } from '../services/settings.ts';
 import { buildExportJson, defaultExportFileName, importTables, parseExportJson } from '../services/dataPortability.ts';
 import {
@@ -215,6 +216,22 @@ function buildRoutes(opts: ApiOptions): Route[] {
       return json({ ok: true });
     }),
     r('GET', 'prices/:code', async (req, p) => ok(await (await req.ctx()).priceService.getPrice(v.code(p.code, 'code')))),
+
+    // --- 券商 CSV 對帳（預覽唯讀；套用前先備份到 DB） ---
+    r('POST', 'reconcile/preview', async req => {
+      const csv = v.brokerCsvInput(await req.body());
+      return ok(await buildReconcilePlan((await req.ctx()).db, csv));
+    }),
+    r('POST', 'reconcile/apply', async req => {
+      const body = await req.body();
+      const csv = v.brokerCsvInput(body);
+      const selected = v.selectedIds(body);
+      const { db } = await req.ctx();
+      const { json: backupJson } = await buildExportJson(db, new Date(now()));
+      const backupId = await saveImportBackup(db, backupJson, new Date(now()));
+      const out = await applyReconcile(db, csv, selected);
+      return json({ ...out, backupPath: `/api/data/backups/${backupId}` });
+    }),
 
     // --- 手續費重算（依目前折扣設定；執行前先備份到 DB） ---
     r('GET', 'fees/recalc', async req => ok(await previewFeeRecalc((await req.ctx()).db))),

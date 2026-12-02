@@ -199,6 +199,49 @@ export function settingValue(body: unknown, key?: string): string {
   return b.value;
 }
 
+/** 券商 CSV（前端已解析好的列）：驗證型別與數量，避免亂傳 */
+export function brokerCsvInput(body: unknown): import('../../shared/brokerCsv.ts').BrokerCsv {
+  const b = obj(body);
+  const c = obj(b.csv, 'csv');
+  if (c.kind !== 'lots' && c.kind !== 'summary') throw bad('csv.kind 必須是 lots 或 summary');
+  if (!Array.isArray(c.rows) || c.rows.length === 0 || c.rows.length > 500) throw bad('csv.rows 必須是 1～500 列');
+  const skipped = Array.isArray(c.skipped) ? c.skipped.slice(0, 100).map(x => String(x).slice(0, 200)) : [];
+  if (c.kind === 'lots') {
+    return {
+      kind: 'lots', skipped,
+      rows: c.rows.map((raw, i) => {
+        const r = obj(raw, `rows[${i}]`);
+        return {
+          name: str(r.name, `rows[${i}].name`, 100),
+          shares: num(r.shares, `rows[${i}].shares`, { min: 0.0001, max: 1e10 }),
+          price: num(r.price, `rows[${i}].price`, { min: 0.0001, max: 1e8 }),
+          cost: num(r.cost, `rows[${i}].cost`, { min: 0.0001, max: 1e12 }),
+          date: date(r.date, `rows[${i}].date`),
+          orderNo: typeof r.orderNo === 'string' ? r.orderNo.trim().slice(0, 40) : '',
+        };
+      }),
+    };
+  }
+  return {
+    kind: 'summary', skipped,
+    rows: c.rows.map((raw, i) => {
+      const r = obj(raw, `rows[${i}]`);
+      return {
+        name: str(r.name, `rows[${i}].name`, 100),
+        shares: num(r.shares, `rows[${i}].shares`, { min: 0.0001, max: 1e10 }),
+        cost: num(r.cost, `rows[${i}].cost`, { min: 0.0001, max: 1e12 }),
+        value: num(r.value, `rows[${i}].value`, { min: 0, max: 1e12 }),
+      };
+    }),
+  };
+}
+
+export function selectedIds(body: unknown): string[] {
+  const b = obj(body);
+  if (!Array.isArray(b.selected) || b.selected.length > 500) throw bad('selected 必須是陣列（最多 500 項）');
+  return b.selected.map((x, i) => str(x, `selected[${i}]`, 100));
+}
+
 export function marketKey(v: unknown): MarketKey {
   return oneOf(v, MARKET_KEYS, 'key');
 }
