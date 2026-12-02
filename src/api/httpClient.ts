@@ -5,6 +5,7 @@ import type {
   Stock, TxnFilter, UpdateStockMetaInput,
 } from '../../shared/types';
 import type { RulesCheckResponse } from '../../shared/rules';
+import type { PerformanceResult } from '../../shared/performance';
 import type { MarketBar, MarketBoard, MarketKey, MarketRange } from '../../shared/market';
 import type { FeeRecalcPreview, FeeRecalcResult } from '../../server/services/fees.ts';
 import type { ReconcilePlan } from '../../server/services/reconcile.ts';
@@ -155,6 +156,7 @@ export const httpClient: ElectronAPI = {
     realizedPnl: (p?: { stockCode?: string; dateFrom?: string; dateTo?: string }) =>
       request('GET', `portfolio/realized${qs({ ...p })}`),
     yearlyPnl: () => request('GET', 'portfolio/yearly'),
+    performance: () => request<PerformanceResult>('GET', 'portfolio/performance'),
   },
   prices: {
     get: (code: string) => request('GET', `prices/${enc(code)}`),

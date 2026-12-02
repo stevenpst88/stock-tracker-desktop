@@ -10,6 +10,7 @@ import {
 import type { YearlyPnl } from '../../../shared/types';
 import { api } from '../../api';
 import { useUpDown } from '../../theme/UpDownColors';
+import PerformanceSection from './PerformanceSection';
 
 const COLORS_ALL = ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6','#06b6d4','#f97316','#ec4899'];
 const COLORS_ETF  = ['#10b981','#06b6d4','#34d399','#0d9488','#22d3ee','#6ee7b7','#67e8f9','#a7f3d0'];
@@ -117,6 +118,8 @@ export default function Analysis() {
           </div>
         );
       })()}
+
+      <PerformanceSection />
 
       {/* ── 日損益趨勢圖 ── */}
       <div className="bg-slate-900 rounded-xl border border-slate-800 p-4 mb-6">

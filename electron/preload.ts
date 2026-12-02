@@ -5,6 +5,7 @@ import type {
   Stock, UpdateStockMetaInput, DataExportResult, DataImportResult,
 } from '../shared/types';
 import type { RulesCheckResponse } from '../shared/rules';
+import type { PerformanceResult } from '../shared/performance';
 import type { MarketBar, MarketBoard, MarketKey, MarketRange } from '../shared/market';
 import type { FeeRecalcPreview, FeeRecalcResult } from '../server/services/fees.ts';
 import type { ReconcilePlan } from '../server/services/reconcile.ts';
@@ -30,6 +31,7 @@ const api = {
     realizedPnl: (p?: { stockCode?: string; dateFrom?: string; dateTo?: string }) =>
       ipcRenderer.invoke(IPC.REALIZED_PNL, p),
     yearlyPnl: ()                                  => ipcRenderer.invoke(IPC.YEARLY_PNL),
+    performance: (): Promise<PerformanceResult>    => ipcRenderer.invoke(IPC.PORTFOLIO_PERFORMANCE),
   },
   prices: {
     get:        (code: string)             => ipcRenderer.invoke(IPC.PRICE_GET, code),

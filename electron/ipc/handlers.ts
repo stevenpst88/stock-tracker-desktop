@@ -13,6 +13,7 @@ import {
 } from '../../server/services/transactions.ts';
 import { getRealizedPnl, getYearlyPnl } from '../../server/services/fifo.ts';
 import { buildPortfolioSummary, buildPortfolioHistory } from '../../server/services/portfolio.ts';
+import { buildPerformance } from '../../server/services/performance.ts';
 import { previewDividendSync } from '../../server/services/dividends.ts';
 import { runRulesCheck } from '../../server/services/rules.ts';
 import { getSetting, setSetting } from '../../server/services/settings.ts';
@@ -124,6 +125,8 @@ export function registerHandlers(priceService: PriceService, marketService: Mark
   } = {}) => getRealizedPnl(db, stockCode, dateFrom, dateTo));
 
   ipcMain.handle(IPC.YEARLY_PNL, () => getYearlyPnl(db));
+
+  ipcMain.handle(IPC.PORTFOLIO_PERFORMANCE, () => buildPerformance(db, priceService, marketService));
 
   // --- Prices ---
   ipcMain.handle(IPC.PRICE_INVALIDATE, async () => {

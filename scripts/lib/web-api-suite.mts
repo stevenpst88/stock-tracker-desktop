@@ -298,6 +298,19 @@ export async function runWebApiSuite(label: string, mods: SuiteModules): Promise
       assert.ok(yearly.data.some((y: { year: number }) => y.year === 2026));
     });
 
+    await test('portfolio：performance（結構、未登入 401）', async () => {
+      const r = await call('/api/portfolio/performance');
+      assert.equal(r.status, 200);
+      assert.equal(r.data.asOf, '2026-12-01');
+      assert.match(r.data.since, /^\d{4}-\d{2}-\d{2}$/);
+      assert.ok(r.data.invested > 0);
+      assert.equal(typeof r.data.terminalValue, 'number');
+      assert.ok(r.data.totalReturn === null || typeof r.data.totalReturn === 'number');
+      assert.ok(Array.isArray(r.data.benchmarks));
+      assert.ok(r.data.benchmarks.some((b: { key: string }) => b.key === 'taiex'));
+      assert.equal((await call('/api/portfolio/performance', { noCookie: true })).status, 401);
+    });
+
     await test('prices：get / batch / history / invalidate / market-context', async () => {
       assert.equal((await call('/api/prices/TEST1')).data.price, 120);
       const batch = await call('/api/prices/batch', { method: 'POST', body: { codes: ['TEST1', 'TEST2'] } });

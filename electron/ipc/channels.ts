@@ -14,6 +14,7 @@ export const IPC = {
   PORTFOLIO_HISTORY: 'portfolio:history',
   REALIZED_PNL:      'pnl:realized',
   YEARLY_PNL:        'pnl:yearly',
+  PORTFOLIO_PERFORMANCE: 'portfolio:performance',
 
   PRICE_GET:         'price:get',
   PRICE_GET_BATCH:   'price:get-batch',
