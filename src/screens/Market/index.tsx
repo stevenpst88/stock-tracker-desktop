@@ -30,7 +30,31 @@ function fmtVolume(v: number): string {
   if (n >= 1e4) return `${(n / 1e4).toFixed(0)}萬`;
   return String(n);
 }
-const tooltipStyle = { backgroundColor: '#0f172a', border: '1px solid #334155', borderRadius: 8, fontSize: 12 };
+
+/**
+ * 不畫浮動提示框（手機上會蓋住線條）：只把游標／手指目前指到的那一列回報出來，
+ * 由圖上方固定的資訊列顯示；沒指到時資訊列顯示最新一天。
+ */
+function ActiveReporter<T>({ active, payload, onActive }: {
+  active?: boolean; payload?: { payload: T }[]; onActive: (row: T | null) => void;
+}) {
+  const row = active && payload?.length ? payload[0].payload : null;
+  useEffect(() => { onActive(row); }, [row, onActive]);
+  return null;
+}
+
+/** 圖上方的固定資訊列容器 */
+function Readout({ date, live, children }: { date: string; live: boolean; children: React.ReactNode }) {
+  return (
+    <div className="mb-2 rounded-lg bg-slate-800/50 px-3 py-2 text-xs min-h-[4.25rem]">
+      <div className="text-slate-400 mb-1">
+        <span className="text-slate-100">{date}</span>
+        {!live && <span className="ml-2 text-slate-500">最新（移到圖上看當天）</span>}
+      </div>
+      {children}
+    </div>
+  );
+}
 
 /** 依 key＋區間抓日 K；同一頁面內快取，切換勾選不重抓 */
 function useBars(keys: MarketKey[], range: MarketRange) {
@@ -111,6 +135,9 @@ function OverlayChart() {
     return { rows: normalizeOverlay(series), rawByDate: raw };
   }, [data, selected, range]);
 
+  const [hover, setHover] = useState<OverlayRow | null>(null);
+  const shown = hover ?? rows[rows.length - 1];
+
   const toggle = (k: MarketKey) =>
     setSelected(s => (s.includes(k) ? s.filter(x => x !== k) : [...s, k]));
 
@@ -130,6 +157,28 @@ function OverlayChart() {
           </button>
         ))}
       </div>
+      {shown && selected.length > 0 && (
+        <Readout date={shown.date} live={hover != null}>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-1">
+            {selected.map(k => {
+              const info = marketInfo(k);
+              const pct = shown[k];
+              const actual = rawByDate.get(shown.date)?.[k];
+              return (
+                <div key={k} className="min-w-0">
+                  <div className="flex items-center gap-1 text-slate-400">
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: info.color }} />{info.label}
+                  </div>
+                  <div className="text-slate-100 tabular-nums">
+                    {typeof pct === 'number' ? `${pct > 0 ? '+' : ''}${pct.toFixed(2)}%` : '—'}
+                    {actual != null && <span className="text-slate-500">　{fmtValue(actual, info.decimals)} {info.unit}</span>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Readout>
+      )}
       <div className="h-80">
         {loading && rows.length === 0 ? (
           <div className="h-full flex items-center justify-center text-sm text-slate-500">載入中...</div>
@@ -142,16 +191,7 @@ function OverlayChart() {
               <XAxis dataKey="date" tick={tick} minTickGap={40} tickFormatter={d => d.slice(5)} />
               <YAxis tick={tick} tickFormatter={v => `${v}%`} width={52} domain={['auto', 'auto']} />
               <ReferenceLine y={0} stroke="#475569" strokeDasharray="4 4" />
-              <Tooltip
-                contentStyle={tooltipStyle}
-                labelStyle={{ color: '#cbd5e1' }}
-                formatter={(v, name, item) => {
-                  const info = marketInfo(name as MarketKey);
-                  const actual = rawByDate.get((item?.payload as { date?: string } | undefined)?.date ?? '')?.[info.key];
-                  const pct = `${Number(v) > 0 ? '+' : ''}${Number(v).toFixed(2)}%`;
-                  return [actual != null ? `${pct}（${fmtValue(actual, info.decimals)} ${info.unit}）` : pct, info.label];
-                }}
-              />
+              <Tooltip content={<ActiveReporter<OverlayRow> onActive={setHover} />} />
               <Legend formatter={name => marketInfo(name as MarketKey).label} wrapperStyle={{ fontSize: 12 }} />
               {selected.map(k => (
                 <Line key={k} type="monotone" dataKey={k} stroke={marketInfo(k).color} dot={false} strokeWidth={1.8} connectNulls isAnimationActive={false} />
@@ -187,6 +227,8 @@ function UsdTwdChart() {
   }, [rows]);
 
   const f = (n: number) => fmtValue(n, info.decimals);
+  const [hover, setHover] = useState<{ date: string; rate: number } | null>(null);
+  const shown = hover ?? rows[rows.length - 1];
 
   return (
     <Card title="美元／台幣匯率（1 美元兌台幣）" right={<RangePicker value={range} onChange={setRange} />}>
@@ -203,6 +245,11 @@ function UsdTwdChart() {
           <div><div className="text-xs text-slate-500">區間最低</div><div className="text-slate-100 tabular-nums">{f(stats.low)}</div></div>
         </div>
       )}
+      {shown && (
+        <Readout date={shown.date} live={hover != null}>
+          <div className="text-slate-100 tabular-nums text-sm">1 美元 = {f(shown.rate)} 台幣</div>
+        </Readout>
+      )}
       <div className="h-64">
         {errors.usdTwd ? (
           <div className="h-full flex items-center justify-center text-sm text-red-400">抓取失敗：{errors.usdTwd}</div>
@@ -215,11 +262,7 @@ function UsdTwdChart() {
               <XAxis dataKey="date" tick={tick} minTickGap={40} tickFormatter={d => d.slice(5)} />
               <YAxis tick={tick} width={56} domain={['auto', 'auto']} tickFormatter={v => Number(v).toFixed(2)} />
               {stats && <ReferenceLine y={stats.first} stroke="#475569" strokeDasharray="4 4" />}
-              <Tooltip
-                contentStyle={tooltipStyle}
-                labelStyle={{ color: '#cbd5e1' }}
-                formatter={v => [`${f(Number(v))} 台幣`, '1 美元']}
-              />
+              <Tooltip content={<ActiveReporter<{ date: string; rate: number }> onActive={setHover} />} />
               <Line type="monotone" dataKey="rate" stroke={info.color} dot={false} strokeWidth={1.8} isAnimationActive={false} />
             </LineChart>
           </ResponsiveContainer>
@@ -231,6 +274,8 @@ function UsdTwdChart() {
 }
 
 // ── K 線圖：K 棒＋MA5/20/60＋成交量 ──────────────────────
+type OverlayRow = ReturnType<typeof normalizeOverlay>[number];
+
 interface CandleRow extends MarketBar {
   range: [number, number];
   up: boolean;
@@ -260,18 +305,22 @@ function CandleShape(props: { x?: number; y?: number; width?: number; height?: n
   );
 }
 
-function CandleTooltip({ active, payload }: { active?: boolean; payload?: { payload: CandleRow }[] }) {
-  if (!active || !payload?.length) return null;
-  const r = payload[0].payload;
+function CandleReadout({ r, live }: { r: CandleRow; live: boolean }) {
   const f = (n: number | null) => (n == null ? '—' : n.toLocaleString('zh-TW', { maximumFractionDigits: 2 }));
+  const chg = r.open > 0 ? ((r.close - r.open) / r.open) * 100 : 0;
   return (
-    <div style={tooltipStyle} className="px-3 py-2 text-slate-300 space-y-0.5">
-      <div className="text-slate-100">{r.date}</div>
-      <div>開 {f(r.open)}　高 {f(r.high)}</div>
-      <div>低 {f(r.low)}　收 <span className={r.up ? 'text-up' : 'text-down'}>{f(r.close)}</span></div>
-      <div className="text-slate-400">MA5 {f(r.ma5)}　MA20 {f(r.ma20)}　MA60 {f(r.ma60)}</div>
-      <div className="text-slate-400">量 {r.volume > 0 ? r.volume.toLocaleString('zh-TW') : '—'}</div>
-    </div>
+    <Readout date={r.date} live={live}>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-1 text-slate-300 tabular-nums">
+        <div>開 {f(r.open)}</div>
+        <div>高 {f(r.high)}</div>
+        <div>低 {f(r.low)}</div>
+        <div>收 <span className={r.up ? 'text-up' : 'text-down'}>{f(r.close)}（{chg > 0 ? '+' : ''}{chg.toFixed(2)}%）</span></div>
+        {MA_LINES.map(m => (
+          <div key={m.key} style={{ color: m.color }}>MA{m.n} {f(r[m.key])}</div>
+        ))}
+        <div className="text-slate-400">量 {r.volume > 0 ? r.volume.toLocaleString('zh-TW') : '—'}</div>
+      </div>
+    </Readout>
   );
 }
 
@@ -297,6 +346,8 @@ function CandleChart() {
   }, [data, key, range]);
 
   const hasVolume = rows.some(r => r.volume > 0);
+  const [hover, setHover] = useState<CandleRow | null>(null);
+  const shown = hover ?? rows[rows.length - 1];
 
   return (
     <Card
@@ -325,13 +376,14 @@ function CandleChart() {
         <div className="h-80 flex items-center justify-center text-sm text-slate-500">載入中...</div>
       ) : (
         <>
+          {shown && <CandleReadout r={shown} live={hover != null} />}
           <div className="h-80">
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={rows} syncId="candles" margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
                 <CartesianGrid stroke="#1e293b" />
                 <XAxis dataKey="date" tick={tick} minTickGap={40} tickFormatter={d => d.slice(5)} />
                 <YAxis tick={tick} width={64} domain={['auto', 'auto']} tickFormatter={v => Number(v).toLocaleString('zh-TW', { maximumFractionDigits: 0 })} />
-                <Tooltip content={<CandleTooltip />} />
+                <Tooltip content={<ActiveReporter<CandleRow> onActive={setHover} />} />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
                 <Bar dataKey="range" name="K 棒" shape={<CandleShape />} isAnimationActive={false} legendType="none" />
                 {MA_LINES.map(m => (
