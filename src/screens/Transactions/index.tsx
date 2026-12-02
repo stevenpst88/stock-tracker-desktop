@@ -301,10 +301,17 @@ function TransactionForm({ stocks, editingTxn, onClose, onSaved }: {
         <div>
           <label className="block text-xs text-slate-400 mb-1.5">股票</label>
           {isEdit ? (
-            // 編輯模式：股票固定不可更改
-            <div className={clsx(inputClass, 'opacity-60 cursor-not-allowed')}>
-              {editingTxn?.stockCode} — {stocks.find(s => s.code === editingTxn?.stockCode)?.name}
-            </div>
+            // 編輯模式：可改成其他已建立的股票（例如記錯檔）；已被部分賣出的買入會被擋下並說明原因
+            <>
+              <select value={stockCode} onChange={e => setStockCode(e.target.value)} className={inputClass}>
+                {stocks.map(s => <option key={s.code} value={s.code}>{s.code} — {s.name}</option>)}
+              </select>
+              {stockCode !== editingTxn?.stockCode && (
+                <p className="text-xs text-amber-300 mt-1.5">
+                  會把這筆交易從 {editingTxn?.stockCode} 移到 {stockCode}；持股與損益會一併重算。
+                </p>
+              )}
+            </>
           ) : (
             <div className="flex gap-2">
               <select
