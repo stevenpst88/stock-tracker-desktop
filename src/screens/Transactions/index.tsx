@@ -47,7 +47,7 @@ export default function Transactions() {
   }
 
   return (
-    <div className="p-4 md:p-6">
+    <div className="p-4 desk:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <h1 className="text-xl font-bold text-fg">交易紀錄</h1>
         <div className="flex gap-2">
@@ -98,7 +98,7 @@ export default function Transactions() {
       ) : (
         <div className="glass rounded-2xl overflow-hidden">
           {/* 手機：卡片 */}
-          <div className="md:hidden divide-y divide-line">
+          <div className="desk:hidden divide-y divide-line">
             {txns.map(t => (
               <div key={t.id} className="px-4 py-3">
                 <div className="flex items-start justify-between gap-3">
@@ -130,7 +130,7 @@ export default function Transactions() {
             ))}
           </div>
           {/* 平板／電腦：表格 */}
-          <div className="hidden md:block overflow-x-auto">
+          <div className="hidden desk:block overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-xs text-fg-3 border-b border-line">

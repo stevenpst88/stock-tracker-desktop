@@ -44,7 +44,7 @@ export default function Rules() {
   useEffect(() => { load(); }, [load]);
 
   return (
-    <div className="p-4 md:p-6 space-y-6 max-w-5xl">
+    <div className="p-4 desk:p-6 space-y-6 max-w-5xl">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-fg">規則檢查</h1>

@@ -24,7 +24,7 @@ export default function BottomNav() {
   return (
     <>
       {moreOpen && (
-        <div className="md:hidden fixed inset-0 z-40 bg-[var(--scrim)]" onClick={() => setMoreOpen(false)}>
+        <div className="desk:hidden fixed inset-0 z-40 bg-[var(--scrim)]" onClick={() => setMoreOpen(false)}>
           <div
             className="absolute inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] glass-strong rounded-3xl p-3 space-y-1"
             onClick={e => e.stopPropagation()}
@@ -52,7 +52,7 @@ export default function BottomNav() {
           </div>
         </div>
       )}
-      <nav className="md:hidden fixed inset-x-3 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] z-40 glass-strong rounded-3xl">
+      <nav className="desk:hidden fixed inset-x-3 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] z-40 glass-strong rounded-3xl">
         <div className="flex h-16">
           {primary.map(l => (
             <NavLink
