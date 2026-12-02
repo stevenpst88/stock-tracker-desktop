@@ -50,4 +50,14 @@ export class MarketService {
     if (value.length > 0) this.bars.set(cacheKey, { at: this.now(), value });
     return value;
   }
+
+  /** 任意起訖日的日 K（績效對照用，不加暖身期）；快取 key 含起迄日 */
+  async getBarsRange(key: MarketKey, from: Date, to: Date): Promise<MarketBar[]> {
+    const cacheKey = `${key}:range:${from.toISOString().slice(0, 10)}:${to.toISOString().slice(0, 10)}`;
+    const hit = this.bars.get(cacheKey);
+    if (hit && this.now() - hit.at < BARS_TTL_MS) return hit.value;
+    const value = await this.provider.fetchTickerBars(marketInfo(key).ticker, from, to);
+    if (value.length > 0) this.bars.set(cacheKey, { at: this.now(), value });
+    return value;
+  }
 }

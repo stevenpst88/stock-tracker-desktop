@@ -11,6 +11,7 @@ import {
   listTransactions, addTransaction, updateTransaction, deleteTransaction, calcFeesForInput, importDividends,
 } from '../services/transactions.ts';
 import { getRealizedPnl, getYearlyPnl } from '../services/fifo.ts';
+import { buildPerformance } from '../services/performance.ts';
 import { buildPortfolioSummary, buildPortfolioHistory } from '../services/portfolio.ts';
 import { previewDividendSync } from '../services/dividends.ts';
 import { runRulesCheck } from '../services/rules.ts';
@@ -198,6 +199,10 @@ function buildRoutes(opts: ApiOptions): Route[] {
       ));
     }),
     r('GET', 'portfolio/yearly', async req => ok(await getYearlyPnl((await req.ctx()).db))),
+    r('GET', 'portfolio/performance', async req => {
+      const c = await req.ctx();
+      return ok(await buildPerformance(c.db, c.priceService, c.marketService, now));
+    }),
 
     // --- Prices ---
     r('GET', 'prices/market-context', async req => ok(await (await req.ctx()).priceService.getMarketContext())),
