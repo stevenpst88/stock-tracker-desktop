@@ -238,6 +238,21 @@ export async function runWebApiSuite(label: string, mods: SuiteModules): Promise
       assert.equal((await call('/api/transactions/1', { method: 'PATCH' })).status, 405);
     });
 
+    await test('transactions：編輯時可以把交易改到另一檔股票（FIFO 批次跟著移動）', async () => {
+      for (const c of ['MOVE1', 'MOVE2']) assert.equal((await call('/api/stocks', { method: 'POST', body: { code: c, name: c, market: 'TWSE' } })).status, 200);
+      const base = { type: 'BUY', date: '2026-06-18', shares: 200, pricePerShare: 34.19, brokerageFee: 2, transactionTax: 0 };
+      const id = (await call('/api/transactions', { method: 'POST', body: { ...base, stockCode: 'MOVE1' } })).data;
+      assert.equal((await call(`/api/transactions/${id}`, { method: 'PUT', body: { ...base, stockCode: 'MOVE2' } })).status, 204);
+      const hold = (await call('/api/portfolio/summary')).data.holdings.map((h: { stockCode: string; totalShares: number }) => `${h.stockCode}:${h.totalShares}`);
+      assert.ok(hold.includes('MOVE2:200'), JSON.stringify(hold));
+      assert.ok(!hold.some((h: string) => h.startsWith('MOVE1')), '原本那檔不應再有持股');
+      assert.equal((await call('/api/transactions?stockCode=MOVE1')).data.length, 0);
+      assert.equal((await call('/api/transactions?stockCode=MOVE2')).data.length, 1);
+      // 清理，避免影響後面的測試
+      assert.equal((await call(`/api/transactions/${id}`, { method: 'DELETE' })).status, 204);
+      for (const c of ['MOVE1', 'MOVE2']) assert.equal((await call(`/api/stocks/${c}`, { method: 'DELETE' })).status, 204);
+    });
+
     await test('portfolio：summary / history / realized / yearly', async () => {
       const s = await call('/api/portfolio/summary');
       assert.equal(s.status, 200);
