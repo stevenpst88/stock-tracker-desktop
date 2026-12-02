@@ -106,6 +106,7 @@ export async function buildPortfolioSummary(db: DbExecutor, priceService: PriceS
     dayChange: totalDayChange,
     holdings,
     pricesLastUpdated: lastUpdatedArr[0] ?? new Date().toISOString(),
+    pricesDelayed: [...priceMap.values()].some(q => q.isDelayed),
   };
 }
 

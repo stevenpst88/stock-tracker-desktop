@@ -33,7 +33,12 @@ export default function Dashboard() {
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <h1 className="text-xl font-bold text-slate-100">資產總覽</h1>
         <div className="flex items-center gap-3">
-          <span className="text-xs text-slate-500">股價更新：{updatedTime}</span>
+          <span className="text-xs text-slate-500">
+            股價更新：{updatedTime}
+            <span className={data.pricesDelayed ? 'text-amber-400 ml-1' : 'text-slate-400 ml-1'}>
+              {data.pricesDelayed ? '（部分延遲報價）' : '（證交所即時）'}
+            </span>
+          </span>
           <button
             onClick={forceRefresh}
             className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"

@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createLibsqlDb } from '../server/db/libsqlAdapter.ts';
 import type { createApiHandler as CreateApiHandler } from '../server/http/router.ts';
 import type { lazyContext as LazyContext } from '../server/http/context.ts';
-import type { YahooFinanceProvider as YahooCtor } from '../server/providers/yahooFinanceProvider.ts';
+import type { TwQuoteProvider as QuoteCtor } from '../server/providers/twQuoteProvider.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -43,7 +43,7 @@ if (!dbUrl.startsWith('file:') && !allowRemote) {
 }
 if (dbUrl.startsWith('file:')) fs.mkdirSync(path.dirname(dbUrl.slice('file:'.length)), { recursive: true });
 
-interface Mods { createApiHandler: typeof CreateApiHandler; lazyContext: typeof LazyContext; YahooFinanceProvider: typeof YahooCtor }
+interface Mods { createApiHandler: typeof CreateApiHandler; lazyContext: typeof LazyContext; TwQuoteProvider: typeof QuoteCtor }
 let mods: Mods;
 if (preview) {
   const bundle = path.join(root, '.vercel', 'output', 'functions', 'api.func', 'index.mjs');
@@ -53,7 +53,7 @@ if (preview) {
   mods = {
     createApiHandler: (await import('../server/http/router.ts')).createApiHandler,
     lazyContext: (await import('../server/http/context.ts')).lazyContext,
-    YahooFinanceProvider: (await import('../server/providers/yahooFinanceProvider.ts')).YahooFinanceProvider,
+    TwQuoteProvider: (await import('../server/providers/twQuoteProvider.ts')).TwQuoteProvider,
   };
 }
 
@@ -61,7 +61,7 @@ const api = mods.createApiHandler({
   // 本機用 native @libsql/client（支援 file:）；Vercel 上則是打包進去的 HTTP 版
   getContext: mods.lazyContext(
     () => createLibsqlDb({ url: dbUrl, authToken: process.env.TURSO_AUTH_TOKEN }),
-    () => new mods.YahooFinanceProvider(),
+    () => new mods.TwQuoteProvider(),
   ),
   env: () => ({
     sessionSecret: process.env.SESSION_SECRET,

@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { PortfolioSummary } from '../../shared/types';
 import { api } from '../api';
+import { pollIntervalMs } from '../../shared/twHours';
 
-/** 自動刷新間隔：價格快取 TTL 預設 15 分鐘，太頻繁只是重複打 API */
-const REFRESH_INTERVAL = 5 * 60_000;
+// 自動刷新間隔：盤中 20 秒（後端快取同時壓到 15 秒）、盤後與假日 5 分鐘，見 shared/twHours.ts
 /** 從背景切回前景時，距上次抓取超過這個時間就立刻刷新 */
 const STALE_ON_VISIBLE = 60_000;
 
@@ -34,15 +34,19 @@ export function usePortfolio() {
     await fetch();
   }, [fetch]);
 
-  // 只在頁面可見時輪詢；隱藏時停掉計時器
+  // 只在頁面可見時輪詢；間隔每次重算（盤中 20 秒、盤後 5 分鐘），隱藏時停掉計時器
   useEffect(() => {
-    let id: ReturnType<typeof setInterval> | null = null;
-    const start = () => {
-      if (id == null) id = setInterval(fetch, REFRESH_INTERVAL);
+    let id: ReturnType<typeof setTimeout> | null = null;
+    let active = false;
+    const schedule = () => {
+      id = setTimeout(async () => {
+        id = null;
+        await fetch();
+        if (active) schedule();
+      }, pollIntervalMs());
     };
-    const stop = () => {
-      if (id != null) { clearInterval(id); id = null; }
-    };
+    const start = () => { if (!active) { active = true; schedule(); } };
+    const stop = () => { active = false; if (id != null) { clearTimeout(id); id = null; } };
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
         if (Date.now() - lastFetch.current > STALE_ON_VISIBLE) fetch();
