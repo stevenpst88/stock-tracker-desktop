@@ -74,8 +74,8 @@ export const SIGNAL_STYLE: Record<Signal, string> = {
   green:  'bg-emerald-500 shadow-emerald-500/50 shadow-md',
   orange: 'bg-orange-500 shadow-orange-500/50 shadow-md animate-pulse',
   yellow: 'bg-amber-400 shadow-amber-400/50 shadow-md',
-  red:    'bg-red-500/60',
-  grey:   'bg-slate-600',
+  red:    'bg-bad/60',
+  grey:   'bg-glass-active',
 };
 
 export const SIGNAL_LABEL: Record<Signal, string> = {
@@ -95,9 +95,9 @@ export const CARD_BORDER: Record<Signal, string> = {
 };
 
 export const MARKET_BADGE: Record<string, string> = {
-  TWSE: 'bg-blue-900/60 text-blue-300',
-  OTC:  'bg-green-900/60 text-green-300',
-  ETF:  'bg-amber-900/60 text-amber-300',
+  TWSE: 'bg-accent-soft text-accent-text',
+  OTC:  'bg-ok/22 text-ok',
+  ETF:  'bg-warn/22 text-warn',
 };
 
 // ── Formatters ────────────────────────────────────────────────────
@@ -206,9 +206,9 @@ export function computeScore(
 }
 
 export function scoreColor(s: number): string {
-  if (s >= 75) return 'text-emerald-400 bg-emerald-900/30';
-  if (s >= 60) return 'text-emerald-300 bg-emerald-900/20';
-  if (s >= 45) return 'text-slate-300 bg-slate-800';
-  if (s >= 30) return 'text-amber-300 bg-amber-900/20';
-  return 'text-red-400 bg-red-900/30';
+  if (s >= 75) return 'text-ok bg-ok/18';
+  if (s >= 60) return 'text-ok bg-ok/12';
+  if (s >= 45) return 'text-fg-2 bg-glass-hover';
+  if (s >= 30) return 'text-warn bg-warn/12';
+  return 'text-bad bg-bad/18';
 }

@@ -1,27 +1,207 @@
 @import "tailwindcss";
 
-/* 漲跌顏色：預設紅漲綠跌，設定頁可改（UpDownProvider 會覆寫 --up / --down） */
+/* ───────────────────────────────────────────────────────────
+   蘋果玻璃質感（Liquid Glass）設計 token
+   - :root 預設為深色；ThemeProvider / index.html 的 inline script 會把解析後的主題寫到
+     <html data-theme="light|dark">，所以這裡只需要認 [data-theme]。
+   - 漲跌色：--up / --down 是使用者在設定頁選的「原始色」（UpDownProvider 寫入 inline style）；
+     --up-ui / --down-ui 依主題調整成在玻璃上可讀的顏色，Tailwind 的 text-up / bg-up 用的是 -ui 版。
+   ─────────────────────────────────────────────────────────── */
 :root {
+  color-scheme: dark;
   --up: #f87171;
   --down: #34d399;
+  --up-ui: var(--up);
+  --down-ui: var(--down);
+
+  --canvas:
+    radial-gradient(60rem 40rem at 8% 6%, rgba(91, 61, 245, .55), transparent 60%),
+    radial-gradient(50rem 36rem at 92% 12%, rgba(10, 132, 255, .42), transparent 60%),
+    radial-gradient(48rem 38rem at 62% 100%, rgba(191, 90, 242, .34), transparent 60%),
+    #0b0b1a;
+  --theme-color: #0b0b1a;
+
+  --fg: #f5f5f7;
+  --fg-2: #b4b4c0;
+  --fg-3: #8e8e9c;
+  --glass: rgba(255, 255, 255, .08);
+  --glass-strong: rgba(28, 26, 52, .78);
+  --glass-hover: rgba(255, 255, 255, .13);
+  --glass-active: rgba(255, 255, 255, .2);
+  --field: rgba(255, 255, 255, .07);
+  --edge: rgba(255, 255, 255, .15);
+  --line: rgba(255, 255, 255, .1);
+  --shadow: 0 10px 30px rgba(0, 0, 0, .32), inset 0 1px 0 rgba(255, 255, 255, .06);
+  --scrim: rgba(5, 5, 20, .55);
+
+  --accent: #0a84ff;
+  --accent-hover: #3b9bff;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(10, 132, 255, .22);
+  --accent-text: #6cb6ff;
+  --ok: #30d158;
+  --warn: #ffd60a;
+  --bad: #ff6961;
+
+  --blur: 24px;
+  --blur-strong: 32px;
 }
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --up-ui: color-mix(in srgb, var(--up) 74%, #000);
+  --down-ui: color-mix(in srgb, var(--down) 70%, #000);
+
+  --canvas:
+    radial-gradient(52rem 36rem at 10% 8%, #ffd6e8, transparent 62%),
+    radial-gradient(50rem 36rem at 92% 10%, #c9dcff, transparent 62%),
+    radial-gradient(46rem 36rem at 70% 100%, #d3f5e6, transparent 62%),
+    #eef1f8;
+  --theme-color: #eef1f8;
+
+  --fg: #1d1d1f;
+  --fg-2: #55555d;
+  --fg-3: #74747c;
+  --glass: rgba(255, 255, 255, .58);
+  --glass-strong: rgba(255, 255, 255, .86);
+  --glass-hover: rgba(255, 255, 255, .85);
+  --glass-active: rgba(255, 255, 255, 1);
+  --field: rgba(255, 255, 255, .7);
+  --edge: rgba(255, 255, 255, .85);
+  --line: rgba(60, 60, 90, .12);
+  --shadow: 0 8px 28px rgba(60, 80, 140, .13), 0 1px 2px rgba(60, 70, 110, .08), inset 0 1px 0 rgba(255, 255, 255, .9);
+  --scrim: rgba(40, 50, 90, .28);
+
+  --accent: #007aff;
+  --accent-hover: #0062cc;
+  --accent-soft: rgba(0, 122, 255, .14);
+  --accent-text: #0a5fd6;
+  --ok: #1f9d46;
+  --warn: #b25e00;
+  --bad: #d92d20;
+}
+
 @theme inline {
-  --color-up: var(--up);
-  --color-down: var(--down);
+  --color-up: var(--up-ui);
+  --color-down: var(--down-ui);
+  --color-fg: var(--fg);
+  --color-fg-2: var(--fg-2);
+  --color-fg-3: var(--fg-3);
+  --color-glass: var(--glass);
+  --color-glass-strong: var(--glass-strong);
+  --color-glass-hover: var(--glass-hover);
+  --color-glass-active: var(--glass-active);
+  --color-field: var(--field);
+  --color-edge: var(--edge);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-text: var(--accent-text);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
 }
 
 @layer base {
   * {
     box-sizing: border-box;
   }
+  html {
+    background: var(--theme-color);
+  }
   body {
     margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang TC', 'Segoe UI', sans-serif;
     -webkit-font-smoothing: antialiased;
+    color: var(--fg);
+    background: transparent;
+  }
+  /* 固定的背景漸層（不動畫、不重繪），玻璃面板會模糊它 */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: var(--canvas);
+  }
+  ::selection {
+    background: var(--accent-soft);
   }
 }
 
+@layer components {
+  /* 一般面板：卡片、側欄、表格外框 */
+  .glass {
+    background: var(--glass);
+    border: 1px solid var(--edge);
+    box-shadow: var(--shadow);
+    -webkit-backdrop-filter: blur(var(--blur)) saturate(1.6);
+    backdrop-filter: blur(var(--blur)) saturate(1.6);
+  }
+  /* 較不透明的面板：彈窗、底部抽屜、導覽列（文字多、要好讀） */
+  .glass-strong {
+    background: var(--glass-strong);
+    border: 1px solid var(--edge);
+    box-shadow: var(--shadow);
+    -webkit-backdrop-filter: blur(var(--blur-strong)) saturate(1.8);
+    backdrop-filter: blur(var(--blur-strong)) saturate(1.8);
+  }
+  /* 表單欄位 */
+  .glass-input {
+    background: var(--field);
+    border: 1px solid var(--line);
+    color: var(--fg);
+    outline: none;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .glass-input::placeholder { color: var(--fg-3); }
+  .glass-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .glass-input:disabled { opacity: .55; }
+  /* 按鈕 */
+  .btn, .btn-primary, .btn-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .375rem;
+    border-radius: .625rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color .15s, opacity .15s, transform .1s;
+  }
+  .btn:active, .btn-primary:active, .btn-danger:active { transform: scale(.98); }
+  .btn:disabled, .btn-primary:disabled, .btn-danger:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+  .btn { background: var(--glass-hover); border: 1px solid var(--line); color: var(--fg); }
+  .btn:hover:not(:disabled) { background: var(--glass-active); }
+  .btn-primary { background: var(--accent); color: var(--accent-fg); border: 1px solid transparent; }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-danger { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent); }
+  .btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 28%, transparent); }
+  /* 分段控制 */
+  .seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: .75rem; background: var(--field); border: 1px solid var(--line); }
+  .seg > button { padding: .25rem .75rem; border-radius: .6rem; font-size: .75rem; color: var(--fg-2); transition: background-color .15s, color .15s; }
+  .seg > button:hover { color: var(--fg); }
+  .seg > button[aria-pressed="true"], .seg > button.on { background: var(--glass-active); color: var(--fg); box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
+  /* 表格：列用 line 分隔，標題列半透明 */
+  .table-glass thead { background: var(--field); }
+  .table-glass tbody tr { border-top: 1px solid var(--line); }
+  .table-glass tbody tr:hover { background: var(--glass-hover); }
+}
+
+/* 瀏覽器不支援模糊，或使用者要求減少透明度 → 退回較實的面板 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --glass: color-mix(in srgb, var(--theme-color) 88%, #fff); --glass-strong: var(--theme-color); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root { --glass: color-mix(in srgb, var(--theme-color) 88%, #fff); --glass-strong: var(--theme-color); }
+  .glass, .glass-strong { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
 /* Custom scrollbar */
-::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--fg-3); }

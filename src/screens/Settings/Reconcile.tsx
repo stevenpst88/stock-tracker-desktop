@@ -7,7 +7,7 @@ import type { BrokerCsv } from '../../../shared/brokerCsv';
 import type { ReconcileAction, ReconcilePlan } from '../../../server/services/reconcile.ts';
 
 const btnClass =
-  'text-sm px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors disabled:opacity-50';
+  'btn text-sm px-4 py-2 rounded-xl';
 
 const KIND_LABEL: Record<ReconcileAction['kind'], string> = {
   updateBuy: '修正',
@@ -16,10 +16,10 @@ const KIND_LABEL: Record<ReconcileAction['kind'], string> = {
   deleteDividend: '刪除配息',
 };
 const KIND_STYLE: Record<ReconcileAction['kind'], string> = {
-  updateBuy: 'bg-blue-900/50 text-blue-300',
+  updateBuy: 'bg-accent-soft text-accent-text',
   moveBuy: 'bg-purple-900/50 text-purple-300',
-  addBuy: 'bg-emerald-900/50 text-emerald-300',
-  deleteDividend: 'bg-amber-900/50 text-amber-300',
+  addBuy: 'bg-ok/22 text-ok',
+  deleteDividend: 'bg-warn/22 text-warn',
 };
 
 /** 券商匯出的 CSV 常見 UTF-8 或 Big5；先試 UTF-8（嚴格），失敗改 Big5 */
@@ -105,20 +105,20 @@ export default function ReconcileSection({ Section }: { Section: React.Component
         <button className={btnClass} onClick={() => fileRef.current?.click()} disabled={busy}>
           {busy && !plan ? '讀取中...' : '選擇券商 CSV…'}
         </button>
-        {fileName && <span className="text-xs text-slate-400">{fileName}（{csv?.kind === 'lots' ? '逐批明細' : '彙總'}）</span>}
+        {fileName && <span className="text-xs text-fg-2">{fileName}（{csv?.kind === 'lots' ? '逐批明細' : '彙總'}）</span>}
       </div>
 
-      {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
+      {error && <p className="mt-3 text-sm text-bad">{error}</p>}
 
       {result && (
-        <div className="mt-3 text-sm rounded-lg border border-slate-700 bg-slate-800/40 p-3 space-y-1">
-          <p className="text-slate-200">已套用 {result.applied} 項修正，FIFO 成本與已實現損益已重算。下方是修正後再對一次的結果。</p>
+        <div className="mt-3 text-sm rounded-lg border border-line bg-glass p-3 space-y-1">
+          <p className="text-fg">已套用 {result.applied} 項修正，FIFO 成本與已實現損益已重算。下方是修正後再對一次的結果。</p>
           {result.backupPath && (
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-fg-2">
               套用前備份：
               {result.backupPath.startsWith('/api/')
-                ? <a className="text-blue-400 underline" href={result.backupPath}>下載備份（JSON）</a>
-                : <span className="font-mono break-all text-slate-300">{result.backupPath}</span>}
+                ? <a className="text-accent-text underline" href={result.backupPath}>下載備份（JSON）</a>
+                : <span className="font-mono break-all text-fg-2">{result.backupPath}</span>}
             </p>
           )}
         </div>
@@ -126,23 +126,23 @@ export default function ReconcileSection({ Section }: { Section: React.Component
 
       {plan && (
         <div className="mt-4 space-y-5">
-          {allClean && <p className="text-sm text-slate-200">✓ 股數與成本都和券商一致，沒有需要修正的地方。</p>}
+          {allClean && <p className="text-sm text-fg">✓ 股數與成本都和券商一致，沒有需要修正的地方。</p>}
 
           {/* 每檔彙整 */}
           <div className="overflow-x-auto">
             <table className="w-full text-xs whitespace-nowrap">
-              <thead className="text-slate-500">
+              <thead className="text-fg-3">
                 <tr><th className="text-left py-1 pr-3">股票</th><th className="text-right px-3">券商股數</th><th className="text-right px-3">app 股數</th><th className="text-right px-3">券商成本</th><th className="text-right px-3">app 成本</th><th className="text-center px-3">結果</th></tr>
               </thead>
               <tbody>
                 {plan.stocks.map((s, i) => (
-                  <tr key={`${s.stockCode ?? s.name}-${i}`} className="border-t border-slate-800">
-                    <td className="py-1.5 pr-3 text-slate-200">{s.name}{s.stockCode && <span className="text-slate-500 ml-1">{s.stockCode}</span>}</td>
+                  <tr key={`${s.stockCode ?? s.name}-${i}`} className="border-t border-line">
+                    <td className="py-1.5 pr-3 text-fg">{s.name}{s.stockCode && <span className="text-fg-3 ml-1">{s.stockCode}</span>}</td>
                     <td className="text-right px-3 tabular-nums">{fmt(s.brokerShares)}</td>
-                    <td className={clsx('text-right px-3 tabular-nums', s.appShares !== s.brokerShares && 'text-amber-300')}>{fmt(s.appShares)}</td>
+                    <td className={clsx('text-right px-3 tabular-nums', s.appShares !== s.brokerShares && 'text-warn')}>{fmt(s.appShares)}</td>
                     <td className="text-right px-3 tabular-nums">{fmt(s.brokerCost)}</td>
                     <td className="text-right px-3 tabular-nums">{fmt(s.appCost)}</td>
-                    <td className="text-center px-3">{s.ok ? <span className="text-slate-300">✓</span> : <span className="text-amber-300">有差異</span>}</td>
+                    <td className="text-center px-3">{s.ok ? <span className="text-fg-2">✓</span> : <span className="text-warn">有差異</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -153,21 +153,21 @@ export default function ReconcileSection({ Section }: { Section: React.Component
           {plan.actions.length > 0 && (
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-3">
-                <h3 className="text-sm font-medium text-slate-200">修正建議（{plan.actions.length} 項）</h3>
+                <h3 className="text-sm font-medium text-fg">修正建議（{plan.actions.length} 項）</h3>
                 <div className="flex gap-3 text-xs">
-                  <button className="text-blue-400" onClick={() => setChecked(new Set(plan.actions.map(a => a.id)))}>全選</button>
-                  <button className="text-slate-400" onClick={() => setChecked(new Set())}>全不選</button>
+                  <button className="text-accent-text" onClick={() => setChecked(new Set(plan.actions.map(a => a.id)))}>全選</button>
+                  <button className="text-fg-2" onClick={() => setChecked(new Set())}>全不選</button>
                 </div>
               </div>
               {plan.actions.map(a => (
-                <label key={a.id} className={clsx('flex gap-3 rounded-lg border p-3 cursor-pointer', checked.has(a.id) ? 'border-slate-600 bg-slate-800/40' : 'border-slate-800')}>
+                <label key={a.id} className={clsx('flex gap-3 rounded-lg border p-3 cursor-pointer', checked.has(a.id) ? 'border-line bg-glass' : 'border-line')}>
                   <input type="checkbox" className="mt-1 shrink-0" checked={checked.has(a.id)} onChange={() => toggle(a.id)} />
                   <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2 text-sm text-slate-100">
+                    <div className="flex flex-wrap items-center gap-2 text-sm text-fg">
                       <span className={clsx('text-[11px] px-1.5 py-0.5 rounded', KIND_STYLE[a.kind])}>{KIND_LABEL[a.kind]}</span>
                       {a.title}
                     </div>
-                    {a.details.map((d, i) => <p key={i} className="text-xs text-slate-400">・{d}</p>)}
+                    {a.details.map((d, i) => <p key={i} className="text-xs text-fg-2">・{d}</p>)}
                   </div>
                 </label>
               ))}
@@ -179,7 +179,7 @@ export default function ReconcileSection({ Section }: { Section: React.Component
                 >
                   {busy ? '套用中...' : `套用勾選的 ${checked.size} 項（先自動備份）`}
                 </button>
-                <span className="text-xs text-slate-500">修正買入日期會影響配息的當天持股；刪除的配息請到「交易紀錄 → 🌾 記錄配息」重新同步。</span>
+                <span className="text-xs text-fg-3">修正買入日期會影響配息的當天持股；刪除的配息請到「交易紀錄 → 🌾 記錄配息」重新同步。</span>
               </div>
             </div>
           )}
@@ -187,12 +187,12 @@ export default function ReconcileSection({ Section }: { Section: React.Component
           {/* 不會自動處理、請自行確認 */}
           {(plan.notes.length > 0 || plan.unresolved.length > 0 || plan.skipped.length > 0) && (
             <div className="space-y-1 text-xs">
-              <h3 className="text-sm font-medium text-slate-200">請自行確認（不會自動修改）</h3>
+              <h3 className="text-sm font-medium text-fg">請自行確認（不會自動修改）</h3>
               {plan.unresolved.length > 0 && (
-                <p className="text-amber-300">找不到對應股票：{plan.unresolved.join('、')}（請先在交易紀錄新增這檔股票，名稱要與券商一致）</p>
+                <p className="text-warn">找不到對應股票：{plan.unresolved.join('、')}（請先在交易紀錄新增這檔股票，名稱要與券商一致）</p>
               )}
-              {plan.notes.map((n, i) => <p key={i} className="text-slate-400">・{n}</p>)}
-              {plan.skipped.map((n, i) => <p key={`s${i}`} className="text-slate-500">・{n}</p>)}
+              {plan.notes.map((n, i) => <p key={i} className="text-fg-2">・{n}</p>)}
+              {plan.skipped.map((n, i) => <p key={`s${i}`} className="text-fg-3">・{n}</p>)}
             </div>
           )}
         </div>

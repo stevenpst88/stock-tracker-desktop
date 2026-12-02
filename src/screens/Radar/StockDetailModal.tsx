@@ -117,7 +117,7 @@ export default function StockDetailModal({
 
   const pctColor = currentPrice && currentPrice.pct > 0 ? 'text-up'
     : currentPrice && currentPrice.pct < 0 ? 'text-down'
-    : 'text-slate-400';
+    : 'text-fg-2';
 
   return (
     <Modal title={`${stock.stockCode} ${stock.stockName} — 個股 K 線`} width="max-w-5xl" onClose={onClose}>
@@ -125,7 +125,7 @@ export default function StockDetailModal({
         {/* Header: current price + targets */}
         <div className="flex items-baseline gap-4 flex-wrap px-1">
           <div>
-            <span className="text-2xl font-bold text-slate-100">
+            <span className="text-2xl font-bold text-fg">
               {currentPrice ? `$${fmt(currentPrice.price, 2)}` : '—'}
             </span>
             {currentPrice && (
@@ -135,10 +135,10 @@ export default function StockDetailModal({
               </span>
             )}
           </div>
-          <div className="text-xs text-slate-500 flex gap-3 flex-wrap">
-            {avgCost != null && <span>平均成本 <span className="text-slate-300">${fmt(avgCost, 2)}</span></span>}
-            {buyAt != null    && <span>目標買入 <span className="text-emerald-400">${fmt(buyAt, 1)}</span></span>}
-            {stopLoss != null && <span>停損 <span className="text-red-400">${fmt(stopLoss, 1)}</span></span>}
+          <div className="text-xs text-fg-3 flex gap-3 flex-wrap">
+            {avgCost != null && <span>平均成本 <span className="text-fg-2">${fmt(avgCost, 2)}</span></span>}
+            {buyAt != null    && <span>目標買入 <span className="text-ok">${fmt(buyAt, 1)}</span></span>}
+            {stopLoss != null && <span>停損 <span className="text-bad">${fmt(stopLoss, 1)}</span></span>}
           </div>
           <div className="ml-auto flex items-center gap-1">
             {([30, 60, 90, 180] as Range[]).map(r => (
@@ -149,8 +149,8 @@ export default function StockDetailModal({
                 className={clsx(
                   'text-xs px-2.5 py-1 rounded transition-colors',
                   range === r
-                    ? 'bg-blue-600 text-white font-medium'
-                    : 'bg-slate-800 text-slate-400 hover:bg-slate-700 hover:text-slate-200'
+                    ? 'bg-accent text-white font-medium'
+                    : 'bg-glass-hover text-fg-2 hover:bg-glass-active hover:text-fg'
                 )}
               >
                 {r}D
@@ -160,30 +160,30 @@ export default function StockDetailModal({
         </div>
 
         {/* Loading / error */}
-        {loading && <div className="py-12 text-center text-slate-500 text-sm">載入歷史資料中...</div>}
-        {error && <div className="py-3 px-3 bg-red-900/30 border border-red-800 rounded text-red-300 text-sm">{error}</div>}
+        {loading && <div className="py-12 text-center text-fg-3 text-sm">載入歷史資料中...</div>}
+        {error && <div className="py-3 px-3 bg-bad/18 border border-bad/40 rounded text-bad text-sm">{error}</div>}
 
         {!loading && !error && chartData.length > 0 && (
           <>
             {/* K-line chart */}
-            <div className="bg-slate-900/40 rounded-lg border border-slate-800 p-2">
-              <div className="text-xs text-slate-500 px-2 pb-1 flex items-center gap-3">
+            <div className="bg-glass rounded-lg border border-line p-2">
+              <div className="text-xs text-fg-3 px-2 pb-1 flex items-center gap-3">
                 <span>日 K + 移動平均線</span>
                 <span className="flex items-center gap-1"><span className="w-2 h-0.5 bg-amber-400"></span>MA5</span>
-                <span className="flex items-center gap-1"><span className="w-2 h-0.5 bg-blue-400"></span>MA20</span>
+                <span className="flex items-center gap-1"><span className="w-2 h-0.5 bg-accent"></span>MA20</span>
                 <span className="flex items-center gap-1"><span className="w-2 h-0.5 bg-purple-400"></span>MA60</span>
               </div>
               <ResponsiveContainer width="100%" height={320}>
                 <ComposedChart data={chartData} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
-                  <CartesianGrid stroke="#1e293b" vertical={false} />
+                  <CartesianGrid stroke="var(--line)" vertical={false} />
                   <XAxis
                     dataKey="shortDate"
-                    tick={{ fontSize: 10, fill: '#64748b' }}
+                    tick={{ fontSize: 10, fill: 'var(--fg-3)' }}
                     interval={Math.max(0, Math.floor(chartData.length / 12) - 1)}
                   />
                   <YAxis
                     domain={priceDomain}
-                    tick={{ fontSize: 10, fill: '#64748b' }}
+                    tick={{ fontSize: 10, fill: 'var(--fg-3)' }}
                     tickFormatter={v => v.toFixed(0)}
                     width={50}
                   />
@@ -201,24 +201,24 @@ export default function StockDetailModal({
             </div>
 
             {/* Volume bar chart */}
-            <div className="bg-slate-900/40 rounded-lg border border-slate-800 p-2">
-              <div className="text-xs text-slate-500 px-2 pb-1">成交量（股）</div>
+            <div className="bg-glass rounded-lg border border-line p-2">
+              <div className="text-xs text-fg-3 px-2 pb-1">成交量（股）</div>
               <ResponsiveContainer width="100%" height={120}>
                 <ComposedChart data={chartData} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
-                  <CartesianGrid stroke="#1e293b" vertical={false} />
+                  <CartesianGrid stroke="var(--line)" vertical={false} />
                   <XAxis
                     dataKey="shortDate"
-                    tick={{ fontSize: 10, fill: '#64748b' }}
+                    tick={{ fontSize: 10, fill: 'var(--fg-3)' }}
                     interval={Math.max(0, Math.floor(chartData.length / 12) - 1)}
                   />
                   <YAxis
-                    tick={{ fontSize: 10, fill: '#64748b' }}
+                    tick={{ fontSize: 10, fill: 'var(--fg-3)' }}
                     tickFormatter={v => v >= 1_000_000 ? `${(v / 1_000_000).toFixed(0)}M` : v >= 1000 ? `${(v / 1000).toFixed(0)}K` : v.toString()}
                     width={50}
                   />
                   <Tooltip
-                    cursor={{ fill: '#33415555' }}
-                    contentStyle={{ background: '#0f172a', border: '1px solid #334155', fontSize: 12 }}
+                    cursor={{ fill: 'var(--glass-hover)' }}
+                    contentStyle={{ background: 'var(--glass-strong)', border: '1px solid var(--edge)', fontSize: 12 }}
                     formatter={(value) => [fmt(Number(value) || 0), '成交量']}
                   />
                   <Bar dataKey="volume" shape={<VolumeShape />} isAnimationActive={false} />
@@ -250,7 +250,7 @@ export default function StockDetailModal({
         )}
 
         {!loading && !error && chartData.length === 0 && (
-          <div className="py-12 text-center text-slate-500 text-sm">無歷史資料</div>
+          <div className="py-12 text-center text-fg-3 text-sm">無歷史資料</div>
         )}
       </div>
     </Modal>
@@ -291,21 +291,21 @@ function VolumeShape(props: { x?: number; y?: number; width?: number; height?: n
 function KlineTooltip({ active, payload }: { active?: boolean; payload?: { payload: ChartPoint }[] }) {
   if (!active || !payload || !payload[0]) return null;
   const d = payload[0].payload;
-  const color = d.isUp ? 'text-emerald-400' : 'text-red-400';
+  const color = d.isUp ? 'text-ok' : 'text-bad';
   return (
-    <div style={{ background: '#0f172a', border: '1px solid #334155', borderRadius: 6, padding: '8px 10px', fontSize: 12 }}>
-      <div className="text-slate-200 font-medium mb-1">{d.date}</div>
+    <div style={{ background: 'var(--glass-strong)', border: '1px solid var(--edge)', borderRadius: 6, padding: '8px 10px', fontSize: 12 }}>
+      <div className="text-fg font-medium mb-1">{d.date}</div>
       <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
-        <span className="text-slate-500">開</span>
-        <span className="text-slate-200 text-right tabular-nums">${fmt(d.open, 2)}</span>
-        <span className="text-slate-500">高</span>
-        <span className="text-emerald-400 text-right tabular-nums">${fmt(d.high, 2)}</span>
-        <span className="text-slate-500">低</span>
-        <span className="text-red-400 text-right tabular-nums">${fmt(d.low, 2)}</span>
-        <span className="text-slate-500">收</span>
+        <span className="text-fg-3">開</span>
+        <span className="text-fg text-right tabular-nums">${fmt(d.open, 2)}</span>
+        <span className="text-fg-3">高</span>
+        <span className="text-ok text-right tabular-nums">${fmt(d.high, 2)}</span>
+        <span className="text-fg-3">低</span>
+        <span className="text-bad text-right tabular-nums">${fmt(d.low, 2)}</span>
+        <span className="text-fg-3">收</span>
         <span className={clsx('text-right tabular-nums font-medium', color)}>${fmt(d.close, 2)}</span>
-        <span className="text-slate-500 mt-1">量</span>
-        <span className="text-slate-300 text-right tabular-nums mt-1">{fmt(d.volume)}</span>
+        <span className="text-fg-3 mt-1">量</span>
+        <span className="text-fg-2 text-right tabular-nums mt-1">{fmt(d.volume)}</span>
       </div>
     </div>
   );
@@ -314,10 +314,10 @@ function KlineTooltip({ active, payload }: { active?: boolean; payload?: { paylo
 function SummaryStat({ label, value, color }: { label: string; value: string; color?: 'emerald' | 'red' }) {
   const colorClass = color === 'emerald' ? 'text-up'
     : color === 'red' ? 'text-down'
-    : 'text-slate-200';
+    : 'text-fg';
   return (
-    <div className="bg-slate-800/40 border border-slate-800 rounded-lg px-3 py-2">
-      <div className="text-slate-500 text-[10px]">{label}</div>
+    <div className="bg-glass border border-line rounded-lg px-3 py-2">
+      <div className="text-fg-3 text-[10px]">{label}</div>
       <div className={clsx('text-sm font-bold tabular-nums', colorClass)}>{value}</div>
     </div>
   );

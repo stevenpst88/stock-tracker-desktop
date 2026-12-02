@@ -24,9 +24,9 @@ export default function BottomNav() {
   return (
     <>
       {moreOpen && (
-        <div className="md:hidden fixed inset-0 z-40 bg-black/50" onClick={() => setMoreOpen(false)}>
+        <div className="md:hidden fixed inset-0 z-40 bg-[var(--scrim)]" onClick={() => setMoreOpen(false)}>
           <div
-            className="absolute inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] bg-slate-900 border-t border-slate-800 rounded-t-2xl p-3 space-y-1"
+            className="absolute inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] glass-strong rounded-3xl p-3 space-y-1"
             onClick={e => e.stopPropagation()}
           >
             {more.map(l => (
@@ -34,7 +34,7 @@ export default function BottomNav() {
                 key={l.to}
                 to={l.to}
                 className={({ isActive }) => clsx('flex items-center gap-3 px-4 py-3 rounded-xl text-sm',
-                  isActive ? 'bg-blue-600 text-white' : 'text-slate-300 active:bg-slate-800')}
+                  isActive ? 'bg-accent text-accent-fg' : 'text-fg-2 active:bg-glass-hover')}
               >
                 <span className="text-base w-5 text-center">{l.icon}</span>
                 {l.label}
@@ -42,7 +42,7 @@ export default function BottomNav() {
             ))}
             {isWeb && (
               <button
-                className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm text-slate-400 active:bg-slate-800"
+                className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm text-fg-2 active:bg-glass-hover"
                 onClick={async () => { try { await webAuth.logout(); } finally { window.location.reload(); } }}
               >
                 <span className="text-base w-5 text-center">⎋</span>
@@ -52,20 +52,20 @@ export default function BottomNav() {
           </div>
         </div>
       )}
-      <nav className="md:hidden fixed inset-x-0 bottom-0 z-40 bg-slate-900/95 backdrop-blur border-t border-slate-800 pb-[env(safe-area-inset-bottom)]">
+      <nav className="md:hidden fixed inset-x-3 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] z-40 glass-strong rounded-3xl">
         <div className="flex h-16">
           {primary.map(l => (
             <NavLink
               key={l.to}
               to={l.to}
               end={l.to === '/'}
-              className={({ isActive }) => clsx(item, isActive && !moreOpen ? 'text-blue-400' : 'text-slate-400')}
+              className={({ isActive }) => clsx(item, isActive && !moreOpen ? 'text-accent-text font-medium' : 'text-fg-2')}
             >
               <span className="text-lg leading-none">{l.icon}</span>
               {SHORT_LABEL[l.to] ?? l.label}
             </NavLink>
           ))}
-          <button className={clsx(item, moreOpen || moreActive ? 'text-blue-400' : 'text-slate-400')} onClick={() => setMoreOpen(o => !o)}>
+          <button className={clsx(item, moreOpen || moreActive ? 'text-accent-text font-medium' : 'text-fg-2')} onClick={() => setMoreOpen(o => !o)}>
             <span className="text-lg leading-none">⋯</span>
             更多
           </button>

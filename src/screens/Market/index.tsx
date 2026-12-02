@@ -17,7 +17,7 @@ const MA_LINES = [
   { n: 60, key: 'ma60', color: '#06b6d4' },
 ] as const;
 
-const tick = { fill: '#94a3b8', fontSize: 11 };
+const tick = { fill: 'var(--fg-2)', fontSize: 11 };
 
 function fmtValue(n: number, decimals: number): string {
   return n.toLocaleString('zh-TW', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
@@ -46,10 +46,10 @@ function ActiveReporter<T>({ active, payload, onActive }: {
 /** 圖上方的固定資訊列容器 */
 function Readout({ date, live, children }: { date: string; live: boolean; children: React.ReactNode }) {
   return (
-    <div className="mb-2 rounded-lg bg-slate-800/50 px-3 py-2 text-xs min-h-[4.25rem]">
-      <div className="text-slate-400 mb-1">
-        <span className="text-slate-100">{date}</span>
-        {!live && <span className="ml-2 text-slate-500">最新（移到圖上看當天）</span>}
+    <div className="mb-2 rounded-lg bg-glass px-3 py-2 text-xs min-h-[4.25rem]">
+      <div className="text-fg-2 mb-1">
+        <span className="text-fg">{date}</span>
+        {!live && <span className="ml-2 text-fg-3">最新（移到圖上看當天）</span>}
       </div>
       {children}
     </div>
@@ -99,7 +99,7 @@ function RangePicker({ value, onChange }: { value: MarketRange; onChange: (r: Ma
           key={r}
           onClick={() => onChange(r)}
           className={clsx('text-xs px-2.5 py-1 rounded-md transition-colors',
-            value === r ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-400 hover:bg-slate-700')}
+            value === r ? 'bg-accent text-white' : 'bg-glass-hover text-fg-2 hover:bg-glass-active')}
         >
           {MARKET_RANGE_LABELS[r]}
         </button>
@@ -110,9 +110,9 @@ function RangePicker({ value, onChange }: { value: MarketRange; onChange: (r: Ma
 
 function Card({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="bg-slate-900 rounded-xl border border-slate-800 p-5">
+    <section className="glass rounded-2xl p-5">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <h2 className="text-base font-semibold text-slate-100">{title}</h2>
+        <h2 className="text-base font-semibold text-fg">{title}</h2>
         {right}
       </div>
       {children}
@@ -149,11 +149,11 @@ function OverlayChart() {
             key={t.key}
             onClick={() => toggle(t.key)}
             className={clsx('flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border transition-colors',
-              selected.includes(t.key) ? 'border-slate-500 text-slate-100' : 'border-slate-800 text-slate-500')}
+              selected.includes(t.key) ? 'border-line text-fg' : 'border-line text-fg-3')}
           >
-            <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: selected.includes(t.key) ? t.color : '#334155' }} />
+            <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: selected.includes(t.key) ? t.color : 'var(--line)' }} />
             {t.label}
-            {errors[t.key] && <span className="text-red-400">（抓取失敗）</span>}
+            {errors[t.key] && <span className="text-bad">（抓取失敗）</span>}
           </button>
         ))}
       </div>
@@ -166,12 +166,12 @@ function OverlayChart() {
               const actual = rawByDate.get(shown.date)?.[k];
               return (
                 <div key={k} className="min-w-0">
-                  <div className="flex items-center gap-1 text-slate-400">
+                  <div className="flex items-center gap-1 text-fg-2">
                     <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: info.color }} />{info.label}
                   </div>
-                  <div className="text-slate-100 tabular-nums">
+                  <div className="text-fg tabular-nums">
                     {typeof pct === 'number' ? `${pct > 0 ? '+' : ''}${pct.toFixed(2)}%` : '—'}
-                    {actual != null && <span className="text-slate-500">　{fmtValue(actual, info.decimals)} {info.unit}</span>}
+                    {actual != null && <span className="text-fg-3">　{fmtValue(actual, info.decimals)} {info.unit}</span>}
                   </div>
                 </div>
               );
@@ -181,16 +181,16 @@ function OverlayChart() {
       )}
       <div className="h-80">
         {loading && rows.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-sm text-slate-500">載入中...</div>
+          <div className="h-full flex items-center justify-center text-sm text-fg-3">載入中...</div>
         ) : selected.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-sm text-slate-500">請至少勾選一條走勢</div>
+          <div className="h-full flex items-center justify-center text-sm text-fg-3">請至少勾選一條走勢</div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={rows} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
-              <CartesianGrid stroke="#1e293b" />
+              <CartesianGrid stroke="var(--line)" />
               <XAxis dataKey="date" tick={tick} minTickGap={40} tickFormatter={d => d.slice(5)} />
               <YAxis tick={tick} tickFormatter={v => `${v}%`} width={52} domain={['auto', 'auto']} />
-              <ReferenceLine y={0} stroke="#475569" strokeDasharray="4 4" />
+              <ReferenceLine y={0} stroke="var(--fg-3)" strokeDasharray="4 4" />
               <Tooltip content={<ActiveReporter<OverlayRow> onActive={setHover} />} />
               <Legend formatter={name => marketInfo(name as MarketKey).label} wrapperStyle={{ fontSize: 12 }} />
               {selected.map(k => (
@@ -200,7 +200,7 @@ function OverlayChart() {
           </ResponsiveContainer>
         )}
       </div>
-      <p className="text-[11px] text-slate-600 mt-2">
+      <p className="text-[11px] text-fg-3 mt-2">
         每條線以區間第一個交易日為 0%；台股、美股、原油假日不同，休市日沿用前一日收盤。
       </p>
     </Card>
@@ -234,41 +234,41 @@ function UsdTwdChart() {
     <Card title="美元／台幣匯率（1 美元兌台幣）" right={<RangePicker value={range} onChange={setRange} />}>
       {stats && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-3 text-sm">
-          <div><div className="text-xs text-slate-500">最新</div><div className="text-slate-100 tabular-nums">{f(stats.last)}</div></div>
+          <div><div className="text-xs text-fg-3">最新</div><div className="text-fg tabular-nums">{f(stats.last)}</div></div>
           <div>
-            <div className="text-xs text-slate-500">區間變化</div>
-            <div className={clsx('tabular-nums', stats.change > 0 ? 'text-up' : stats.change < 0 ? 'text-down' : 'text-slate-300')}>
+            <div className="text-xs text-fg-3">區間變化</div>
+            <div className={clsx('tabular-nums', stats.change > 0 ? 'text-up' : stats.change < 0 ? 'text-down' : 'text-fg-2')}>
               {stats.change > 0 ? '+' : ''}{f(stats.change)}（{stats.pct > 0 ? '+' : ''}{stats.pct.toFixed(2)}%）
             </div>
           </div>
-          <div><div className="text-xs text-slate-500">區間最高</div><div className="text-slate-100 tabular-nums">{f(stats.high)}</div></div>
-          <div><div className="text-xs text-slate-500">區間最低</div><div className="text-slate-100 tabular-nums">{f(stats.low)}</div></div>
+          <div><div className="text-xs text-fg-3">區間最高</div><div className="text-fg tabular-nums">{f(stats.high)}</div></div>
+          <div><div className="text-xs text-fg-3">區間最低</div><div className="text-fg tabular-nums">{f(stats.low)}</div></div>
         </div>
       )}
       {shown && (
         <Readout date={shown.date} live={hover != null}>
-          <div className="text-slate-100 tabular-nums text-sm">1 美元 = {f(shown.rate)} 台幣</div>
+          <div className="text-fg tabular-nums text-sm">1 美元 = {f(shown.rate)} 台幣</div>
         </Readout>
       )}
       <div className="h-64">
         {errors.usdTwd ? (
-          <div className="h-full flex items-center justify-center text-sm text-red-400">抓取失敗：{errors.usdTwd}</div>
+          <div className="h-full flex items-center justify-center text-sm text-bad">抓取失敗：{errors.usdTwd}</div>
         ) : loading && rows.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-sm text-slate-500">載入中...</div>
+          <div className="h-full flex items-center justify-center text-sm text-fg-3">載入中...</div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={rows} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
-              <CartesianGrid stroke="#1e293b" />
+              <CartesianGrid stroke="var(--line)" />
               <XAxis dataKey="date" tick={tick} minTickGap={40} tickFormatter={d => d.slice(5)} />
               <YAxis tick={tick} width={56} domain={['auto', 'auto']} tickFormatter={v => Number(v).toFixed(2)} />
-              {stats && <ReferenceLine y={stats.first} stroke="#475569" strokeDasharray="4 4" />}
+              {stats && <ReferenceLine y={stats.first} stroke="var(--fg-3)" strokeDasharray="4 4" />}
               <Tooltip content={<ActiveReporter<{ date: string; rate: number }> onActive={setHover} />} />
               <Line type="monotone" dataKey="rate" stroke={info.color} dot={false} strokeWidth={1.8} isAnimationActive={false} />
             </LineChart>
           </ResponsiveContainer>
         )}
       </div>
-      <p className="text-[11px] text-slate-600 mt-2">虛線為區間第一天的匯率；數字越大代表台幣越弱（1 美元換得越多台幣）。</p>
+      <p className="text-[11px] text-fg-3 mt-2">虛線為區間第一天的匯率；數字越大代表台幣越弱（1 美元換得越多台幣）。</p>
     </Card>
   );
 }
@@ -310,7 +310,7 @@ function CandleReadout({ r, live }: { r: CandleRow; live: boolean }) {
   const chg = r.open > 0 ? ((r.close - r.open) / r.open) * 100 : 0;
   return (
     <Readout date={r.date} live={live}>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-1 text-slate-300 tabular-nums">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-1 text-fg-2 tabular-nums">
         <div>開 {f(r.open)}</div>
         <div>高 {f(r.high)}</div>
         <div>低 {f(r.low)}</div>
@@ -318,7 +318,7 @@ function CandleReadout({ r, live }: { r: CandleRow; live: boolean }) {
         {MA_LINES.map(m => (
           <div key={m.key} style={{ color: m.color }}>MA{m.n} {f(r[m.key])}</div>
         ))}
-        <div className="text-slate-400">量 {r.volume > 0 ? r.volume.toLocaleString('zh-TW') : '—'}</div>
+        <div className="text-fg-2">量 {r.volume > 0 ? r.volume.toLocaleString('zh-TW') : '—'}</div>
       </div>
     </Readout>
   );
@@ -360,7 +360,7 @@ function CandleChart() {
                 key={t.key}
                 onClick={() => setKey(t.key)}
                 className={clsx('text-xs px-2.5 py-1 rounded-md transition-colors',
-                  key === t.key ? 'bg-slate-200 text-slate-900' : 'bg-slate-800 text-slate-400 hover:bg-slate-700')}
+                  key === t.key ? 'bg-accent text-accent-fg' : 'bg-glass-hover text-fg-2 hover:bg-glass-active')}
               >
                 {t.label}
               </button>
@@ -371,16 +371,16 @@ function CandleChart() {
       }
     >
       {errors[key] ? (
-        <div className="h-80 flex items-center justify-center text-sm text-red-400">抓取失敗：{errors[key]}</div>
+        <div className="h-80 flex items-center justify-center text-sm text-bad">抓取失敗：{errors[key]}</div>
       ) : loading && rows.length === 0 ? (
-        <div className="h-80 flex items-center justify-center text-sm text-slate-500">載入中...</div>
+        <div className="h-80 flex items-center justify-center text-sm text-fg-3">載入中...</div>
       ) : (
         <>
           {shown && <CandleReadout r={shown} live={hover != null} />}
           <div className="h-80">
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={rows} syncId="candles" margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
-                <CartesianGrid stroke="#1e293b" />
+                <CartesianGrid stroke="var(--line)" />
                 <XAxis dataKey="date" tick={tick} minTickGap={40} tickFormatter={d => d.slice(5)} />
                 <YAxis tick={tick} width={64} domain={['auto', 'auto']} tickFormatter={v => Number(v).toLocaleString('zh-TW', { maximumFractionDigits: 0 })} />
                 <Tooltip content={<ActiveReporter<CandleRow> onActive={setHover} />} />
@@ -405,7 +405,7 @@ function CandleChart() {
                 </ComposedChart>
               </ResponsiveContainer>
             ) : (
-              <div className="h-full flex items-center justify-center text-xs text-slate-600">此期間沒有成交量資料</div>
+              <div className="h-full flex items-center justify-center text-xs text-fg-3">此期間沒有成交量資料</div>
             )}
           </div>
         </>
@@ -417,7 +417,7 @@ function CandleChart() {
 export default function Market() {
   return (
     <div className="p-4 md:p-6 space-y-6 max-w-6xl">
-      <h1 className="text-xl font-bold text-slate-100">行情</h1>
+      <h1 className="text-xl font-bold text-fg">行情</h1>
       <MarketStrip />
       <OverlayChart />
       <UsdTwdChart />

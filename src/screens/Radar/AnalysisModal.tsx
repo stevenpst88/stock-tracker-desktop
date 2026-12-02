@@ -254,11 +254,11 @@ interface Recommendation {
 }
 
 const TIER_META: Record<Tier, { label: string; icon: string; color: string }> = {
-  urgent:     { label: '緊急停損檢視', icon: '🚨', color: 'border-red-500/60 bg-red-900/20' },
-  'sell-warn':{ label: '賣出警示',     icon: '⚠️', color: 'border-orange-500/60 bg-orange-900/20' },
-  entry:      { label: '進場機會',     icon: '🎯', color: 'border-emerald-500/60 bg-emerald-900/20' },
-  add:        { label: '加碼候選',     icon: '💎', color: 'border-emerald-400/40 bg-emerald-900/10' },
-  watch:      { label: '觀察中',       icon: '👁️', color: 'border-slate-700 bg-slate-800/40' },
+  urgent:     { label: '緊急停損檢視', icon: '🚨', color: 'border-bad/40 bg-bad/12' },
+  'sell-warn':{ label: '賣出警示',     icon: '⚠️', color: 'border-warn/40 bg-warn/12' },
+  entry:      { label: '進場機會',     icon: '🎯', color: 'border-ok/40 bg-ok/12' },
+  add:        { label: '加碼候選',     icon: '💎', color: 'border-ok/40 bg-ok/12' },
+  watch:      { label: '觀察中',       icon: '👁️', color: 'border-line bg-glass' },
 };
 
 export default function AnalysisModal({
@@ -1121,14 +1121,14 @@ ${common}
       <div className="max-h-[80vh] overflow-y-auto pr-1">
 
         {/* Sub-header: data freshness — sticky banner so date stays visible while scrolling */}
-        <div className="sticky top-0 z-10 -mt-1 mb-4 bg-slate-800/80 backdrop-blur border border-slate-700 rounded-lg px-3 py-2 text-xs">
-          <div className="text-slate-300">
+        <div className="sticky top-0 z-10 -mt-1 mb-4 bg-glass backdrop-blur border border-line rounded-lg px-3 py-2 text-xs">
+          <div className="text-fg-2">
             法人資料：<span className="font-medium">{instDate ?? '尚未抓取'}</span>
-            {instDate && instDate !== today && <span className="ml-1 text-amber-500">（最近交易日）</span>}
-            <span className="mx-2 text-slate-700">│</span>
+            {instDate && instDate !== today && <span className="ml-1 text-warn">（最近交易日）</span>}
+            <span className="mx-2 text-fg-3">│</span>
             股價更新：<span className="font-medium">{updateTime}</span>
           </div>
-          <div className="text-slate-500 mt-0.5">
+          <div className="text-fg-3 mt-0.5">
             分析以現有資料為準；如需新資料請先關閉此視窗，按上方「更新法人資料」或「重整股價」後再開啟
           </div>
         </div>
@@ -1136,7 +1136,7 @@ ${common}
         <div className="space-y-5">
 
         {stocks.length === 0 ? (
-          <div className="text-center py-8 text-slate-500 text-sm">雷達清單為空，請先新增股票</div>
+          <div className="text-center py-8 text-fg-3 text-sm">雷達清單為空，請先新增股票</div>
         ) : (
           <>
             {/* ── Section 1: 今日綜覽 ── */}
@@ -1152,11 +1152,11 @@ ${common}
                   label="雷達漲跌家數"
                   customValue={
                     <div className="text-lg font-bold tabular-nums">
-                      <span className="text-emerald-400">↑{summary.up}</span>
-                      <span className="text-slate-500 mx-1">/</span>
-                      <span className="text-red-400">↓{summary.down}</span>
-                      <span className="text-slate-500 mx-1">/</span>
-                      <span className="text-slate-400">={summary.flat}</span>
+                      <span className="text-ok">↑{summary.up}</span>
+                      <span className="text-fg-3 mx-1">/</span>
+                      <span className="text-bad">↓{summary.down}</span>
+                      <span className="text-fg-3 mx-1">/</span>
+                      <span className="text-fg-2">={summary.flat}</span>
                     </div>
                   }
                 />
@@ -1165,10 +1165,10 @@ ${common}
                   customValue={
                     summary.topGainer ? (
                       <div>
-                        <div className="text-sm font-bold text-slate-100 truncate">{summary.topGainer.code} {summary.topGainer.name}</div>
-                        <div className="text-emerald-400 font-bold tabular-nums">{fmtPct(summary.topGainer.pct)}</div>
+                        <div className="text-sm font-bold text-fg truncate">{summary.topGainer.code} {summary.topGainer.name}</div>
+                        <div className="text-ok font-bold tabular-nums">{fmtPct(summary.topGainer.pct)}</div>
                       </div>
-                    ) : <div className="text-slate-500 text-sm">—</div>
+                    ) : <div className="text-fg-3 text-sm">—</div>
                   }
                 />
                 <StatCard
@@ -1176,10 +1176,10 @@ ${common}
                   customValue={
                     summary.topLoser ? (
                       <div>
-                        <div className="text-sm font-bold text-slate-100 truncate">{summary.topLoser.code} {summary.topLoser.name}</div>
-                        <div className="text-red-400 font-bold tabular-nums">{fmtPct(summary.topLoser.pct)}</div>
+                        <div className="text-sm font-bold text-fg truncate">{summary.topLoser.code} {summary.topLoser.name}</div>
+                        <div className="text-bad font-bold tabular-nums">{fmtPct(summary.topLoser.pct)}</div>
                       </div>
-                    ) : <div className="text-slate-500 text-sm">—</div>
+                    ) : <div className="text-fg-3 text-sm">—</div>
                   }
                 />
               </div>
@@ -1194,24 +1194,24 @@ ${common}
                     return (
                       <div key={item.code} className={clsx(
                         'flex items-center gap-2 px-3 py-1.5 rounded',
-                        tooHigh ? 'bg-red-900/30 border border-red-900/60' : 'bg-slate-800/30',
+                        tooHigh ? 'bg-bad/18 border border-bad/40' : 'bg-glass',
                       )}>
-                        <span className="font-medium text-slate-100 w-16">{item.code}</span>
-                        <span className="text-slate-400 flex-1 truncate">{item.name}</span>
-                        <span className="text-slate-500 tabular-nums">${fmt(Math.round(item.value))}</span>
+                        <span className="font-medium text-fg w-16">{item.code}</span>
+                        <span className="text-fg-2 flex-1 truncate">{item.name}</span>
+                        <span className="text-fg-3 tabular-nums">${fmt(Math.round(item.value))}</span>
                         <span className={clsx('tabular-nums font-bold w-14 text-right',
-                          tooHigh ? 'text-red-400' : 'text-slate-300')}>
+                          tooHigh ? 'text-bad' : 'text-fg-2')}>
                           {item.pct.toFixed(1)}%
                         </span>
                         {tooHigh && (
-                          <span className="text-[10px] text-red-300 font-medium">⚠ 集中</span>
+                          <span className="text-[10px] text-bad font-medium">⚠ 集中</span>
                         )}
                       </div>
                     );
                   })}
                 </div>
                 {concentration.items.some(i => i.pct > 30) && (
-                  <p className="mt-2 text-[11px] text-amber-400">
+                  <p className="mt-2 text-[11px] text-warn">
                     ⚠ 標示「集中」的個股佔投資組合超過 30%，建議分散風險。
                   </p>
                 )}
@@ -1221,11 +1221,11 @@ ${common}
             {/* ── Section 2: 持倉今日表現 ── */}
             <Section title="持倉今日表現" subtitle={`持倉 ${holdingsPerf.rows.length} 支｜${holdingsPerf.upCount} 漲 ${holdingsPerf.downCount} 跌`}>
               {holdingsPerf.rows.length === 0 ? (
-                <p className="text-slate-600 text-sm italic">無持倉資料（自持倉同步尚未完成或股價未抓取）</p>
+                <p className="text-fg-3 text-sm italic">無持倉資料（自持倉同步尚未完成或股價未抓取）</p>
               ) : (
-                <div className="overflow-hidden rounded-lg border border-slate-800">
+                <div className="overflow-hidden rounded-lg border border-line">
                   <table className="w-full text-sm">
-                    <thead className="text-xs text-slate-500 bg-slate-950">
+                    <thead className="text-xs text-fg-3 bg-transparent">
                       <tr>
                         <th className="px-3 py-2 text-left font-medium">股票</th>
                         <th className="px-3 py-2 text-right font-medium">現價</th>
@@ -1239,21 +1239,21 @@ ${common}
                         const pos = r.dayPnl > 0;
                         const neg = r.dayPnl < 0;
                         return (
-                          <tr key={r.stock.id} className="border-t border-slate-800/60 hover:bg-slate-800/30">
+                          <tr key={r.stock.id} className="border-t border-line hover:bg-glass-hover">
                             <td className="px-3 py-2">
-                              <div className="font-medium text-slate-100">{r.stock.stockCode}</div>
-                              <div className="text-xs text-slate-500">{r.stock.stockName}</div>
+                              <div className="font-medium text-fg">{r.stock.stockCode}</div>
+                              <div className="text-xs text-fg-3">{r.stock.stockName}</div>
                             </td>
-                            <td className="px-3 py-2 text-right tabular-nums text-slate-200">${fmt(r.price, 2)}</td>
+                            <td className="px-3 py-2 text-right tabular-nums text-fg">${fmt(r.price, 2)}</td>
                             <td className={clsx('px-3 py-2 text-right tabular-nums font-medium',
-                              pos ? 'text-emerald-400' : neg ? 'text-red-400' : 'text-slate-400')}>
+                              pos ? 'text-ok' : neg ? 'text-bad' : 'text-fg-2')}>
                               {fmtPct(r.pct)}
                             </td>
                             <td className={clsx('px-3 py-2 text-right tabular-nums font-bold',
-                              pos ? 'text-emerald-400' : neg ? 'text-red-400' : 'text-slate-400')}>
+                              pos ? 'text-ok' : neg ? 'text-bad' : 'text-fg-2')}>
                               {pos ? '+' : ''}${fmt(r.dayPnl)}
                             </td>
-                            <td className="px-3 py-2 text-right tabular-nums text-slate-400">{fmt(r.totalShares)} 股</td>
+                            <td className="px-3 py-2 text-right tabular-nums text-fg-2">{fmt(r.totalShares)} 股</td>
                           </tr>
                         );
                       })}
@@ -1267,27 +1267,27 @@ ${common}
             <Section title="法人燈號分布">
               <div className="flex items-center gap-2 flex-wrap mb-3">
                 {(['green', 'orange', 'yellow', 'red', 'grey'] as Signal[]).map(sig => (
-                  <div key={sig} className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md bg-slate-800/60">
+                  <div key={sig} className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md bg-glass">
                     <span className={clsx('w-2 h-2 rounded-full shrink-0', SIGNAL_STYLE[sig].replace('animate-pulse', ''))} />
-                    <span className="text-slate-400">{SIGNAL_LABEL[sig]}</span>
-                    <span className="text-slate-200 font-bold tabular-nums ml-0.5">{signals.counts[sig]}</span>
+                    <span className="text-fg-2">{SIGNAL_LABEL[sig]}</span>
+                    <span className="text-fg font-bold tabular-nums ml-0.5">{signals.counts[sig]}</span>
                   </div>
                 ))}
               </div>
 
               {(signals.sellWarns.length === 0 && signals.strongBuys.length === 0) ? (
-                <p className="text-slate-600 text-sm italic">今日無強烈訊號</p>
+                <p className="text-fg-3 text-sm italic">今日無強烈訊號</p>
               ) : (
                 <div className="space-y-1.5">
                   {signals.sellWarns.map(s => {
                     const inst = instMap[s.stockCode];
                     return (
-                      <div key={s.id} className="flex items-center gap-2 text-xs px-3 py-2 rounded bg-orange-900/20 border border-orange-900/40">
+                      <div key={s.id} className="flex items-center gap-2 text-xs px-3 py-2 rounded bg-warn/12 border border-warn/40">
                         <span>🟠</span>
-                        <span className="font-medium text-orange-300">{s.stockCode} {s.stockName}</span>
+                        <span className="font-medium text-warn">{s.stockCode} {s.stockName}</span>
                         {inst && (
-                          <span className="text-slate-400 ml-auto tabular-nums">
-                            外資 {fmtShares(inst.foreignNet)}　合計 <span className="text-orange-300 font-medium">{fmtShares(inst.totalNet)}</span>
+                          <span className="text-fg-2 ml-auto tabular-nums">
+                            外資 {fmtShares(inst.foreignNet)}　合計 <span className="text-warn font-medium">{fmtShares(inst.totalNet)}</span>
                           </span>
                         )}
                       </div>
@@ -1296,12 +1296,12 @@ ${common}
                   {signals.strongBuys.map(s => {
                     const inst = instMap[s.stockCode];
                     return (
-                      <div key={s.id} className="flex items-center gap-2 text-xs px-3 py-2 rounded bg-emerald-900/20 border border-emerald-900/40">
+                      <div key={s.id} className="flex items-center gap-2 text-xs px-3 py-2 rounded bg-ok/12 border border-ok/40">
                         <span>🟢</span>
-                        <span className="font-medium text-emerald-300">{s.stockCode} {s.stockName}</span>
+                        <span className="font-medium text-ok">{s.stockCode} {s.stockName}</span>
                         {inst && (
-                          <span className="text-slate-400 ml-auto tabular-nums">
-                            外資 {fmtShares(inst.foreignNet)}　合計 <span className="text-emerald-300 font-medium">{fmtShares(inst.totalNet)}</span>
+                          <span className="text-fg-2 ml-auto tabular-nums">
+                            外資 {fmtShares(inst.foreignNet)}　合計 <span className="text-ok font-medium">{fmtShares(inst.totalNet)}</span>
                           </span>
                         )}
                       </div>
@@ -1321,8 +1321,8 @@ ${common}
                   <div key={tier} className="mb-3 last:mb-0">
                     <div className="flex items-center gap-2 mb-1.5">
                       <span className="text-base">{meta.icon}</span>
-                      <h4 className="text-sm font-semibold text-slate-200">{meta.label}</h4>
-                      <span className="text-xs text-slate-500 tabular-nums">{items.length} 支</span>
+                      <h4 className="text-sm font-semibold text-fg">{meta.label}</h4>
+                      <span className="text-xs text-fg-3 tabular-nums">{items.length} 支</span>
                     </div>
                     <div className="space-y-1.5">
                       {items.map(r => {
@@ -1331,19 +1331,19 @@ ${common}
                           <div key={r.stock.id}
                             className={clsx('px-3 py-2 rounded-lg border text-sm flex items-center gap-3 flex-wrap', meta.color)}>
                             <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="font-bold text-slate-100">{r.stock.stockCode}</span>
-                              <span className="text-slate-300 truncate">{r.stock.stockName}</span>
-                              <span className={clsx('text-[10px] px-1.5 py-0.5 rounded font-medium', MARKET_BADGE[r.stock.market] ?? 'bg-slate-700 text-slate-300')}>
+                              <span className="font-bold text-fg">{r.stock.stockCode}</span>
+                              <span className="text-fg-2 truncate">{r.stock.stockName}</span>
+                              <span className={clsx('text-[10px] px-1.5 py-0.5 rounded font-medium', MARKET_BADGE[r.stock.market] ?? 'bg-glass-hover text-fg-2')}>
                                 {r.stock.market}
                               </span>
                               {r.stock.isHolding && (
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-900/50 text-amber-300 font-medium">持有</span>
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-warn/22 text-warn font-medium">持有</span>
                               )}
                             </div>
-                            <div className="text-xs text-slate-400 flex-1 min-w-[180px]">{r.reason}</div>
+                            <div className="text-xs text-fg-2 flex-1 min-w-[180px]">{r.reason}</div>
                             {price && (
-                              <div className="text-xs tabular-nums text-slate-500">
-                                ${fmt(price.price, 2)} <span className={price.pct >= 0 ? 'text-emerald-400' : 'text-red-400'}>{fmtPct(price.pct)}</span>
+                              <div className="text-xs tabular-nums text-fg-3">
+                                ${fmt(price.price, 2)} <span className={price.pct >= 0 ? 'text-ok' : 'text-bad'}>{fmtPct(price.pct)}</span>
                               </div>
                             )}
                           </div>
@@ -1354,7 +1354,7 @@ ${common}
                 );
               })}
               {(['urgent', 'sell-warn', 'entry', 'add', 'watch'] as Tier[]).every(t => recommendations[t].length === 0) && (
-                <p className="text-slate-600 text-sm italic">無建議動作 — 雷達內所有股票均無觸發條件</p>
+                <p className="text-fg-3 text-sm italic">無建議動作 — 雷達內所有股票均無觸發條件</p>
               )}
             </Section>
 
@@ -1365,22 +1365,22 @@ ${common}
                 <button
                   type="button"
                   onClick={() => setShowKeyInput(v => !v)}
-                  className="text-xs text-slate-400 hover:text-slate-200 transition-colors"
+                  className="text-xs text-fg-2 hover:text-fg transition-colors"
                 >
                   {showKeyInput ? '▼' : '▶'} AI 設定
                   {apiKey && !showKeyInput && (
-                    <span className="ml-2 text-emerald-500">✓ {PROVIDERS[provider].label} 已設定</span>
+                    <span className="ml-2 text-ok">✓ {PROVIDERS[provider].label} 已設定</span>
                   )}
                 </button>
                 {showKeyInput && (
-                  <div className="mt-2 p-3 rounded-lg bg-slate-800/40 border border-slate-700 space-y-2">
+                  <div className="mt-2 p-3 rounded-lg bg-glass border border-line space-y-2">
                     {/* Provider 下拉選單 */}
                     <div>
-                      <label className="block text-[11px] text-slate-500 mb-1">AI Provider</label>
+                      <label className="block text-[11px] text-fg-3 mb-1">AI Provider</label>
                       <select
                         value={provider}
                         onChange={e => changeProvider(e.target.value as Provider)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-md px-2 py-1.5 text-sm text-slate-100 focus:outline-none focus:border-blue-500"
+                        className="w-full glass rounded-md px-2 py-1.5 text-sm text-fg focus:outline-none focus:border-accent"
                       >
                         {Object.values(PROVIDERS).map(p => (
                           <option key={p.id} value={p.id}>{p.label}</option>
@@ -1390,29 +1390,29 @@ ${common}
 
                     {/* API Key input — placeholder 跟著 provider 變 */}
                     <div>
-                      <label className="block text-[11px] text-slate-500 mb-1">API Key</label>
+                      <label className="block text-[11px] text-fg-3 mb-1">API Key</label>
                       <input
                         type="password"
                         value={apiKey}
                         onChange={e => saveApiKey(e.target.value)}
                         placeholder={PROVIDERS[provider].keyPlaceholder}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-md px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-blue-500 font-mono"
+                        className="w-full glass rounded-md px-3 py-2 text-sm text-fg focus:outline-none focus:border-accent font-mono"
                       />
                     </div>
 
-                    <p className="text-[11px] text-slate-500 leading-relaxed">
-                      API Key 請至 <span className="text-blue-400">{PROVIDERS[provider].consoleUrl}</span> 申請。
+                    <p className="text-[11px] text-fg-3 leading-relaxed">
+                      API Key 請至 <span className="text-accent-text">{PROVIDERS[provider].consoleUrl}</span> 申請。
                       Key 僅保存在本機 localStorage、不會上傳任何伺服器。
                       切換 provider 後會自動載入該 provider 的 Key（兩組獨立）。
                     </p>
 
                     {/* 戰備現金（自行輸入；AI 用來推估 targetShares）*/}
-                    <div className="pt-2 border-t border-slate-700/60">
-                      <label className="block text-[11px] text-slate-500 mb-1">
+                    <div className="pt-2 border-t border-line">
+                      <label className="block text-[11px] text-fg-3 mb-1">
                         戰備現金（可動用買股的 TWD 金額；空白 = 不告知 AI）
                       </label>
                       <div className="flex items-center gap-2">
-                        <span className="text-slate-500 text-sm">NT$</span>
+                        <span className="text-fg-3 text-sm">NT$</span>
                         <input
                           type="number"
                           step="1000"
@@ -1420,15 +1420,15 @@ ${common}
                           value={reserveCash || ''}
                           onChange={e => saveReserveCash(Number(e.target.value) || 0)}
                           placeholder="例：100000"
-                          className="flex-1 bg-slate-900 border border-slate-700 rounded-md px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-blue-500 font-mono tabular-nums"
+                          className="flex-1 glass rounded-md px-3 py-2 text-sm text-fg focus:outline-none focus:border-accent font-mono tabular-nums"
                         />
                         {reserveCash > 0 && (
-                          <span className="text-xs text-emerald-400 font-medium tabular-nums">
+                          <span className="text-xs text-ok font-medium tabular-nums">
                             {reserveCash.toLocaleString()}
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 text-[10px] text-slate-600">
+                      <p className="mt-1 text-[10px] text-fg-3">
                         AI 會用這個金額算「每支股票最多投入多少（預設單支不超過 30%）」並建議 targetShares。
                       </p>
                     </div>
@@ -1450,11 +1450,11 @@ ${common}
                         onClick={() => handleAnalyze(mode)}
                         disabled={disabled}
                         className={clsx(
-                          'text-sm px-3 py-3 rounded-lg font-medium transition-colors text-white text-left',
+                          'text-sm px-3 py-3 rounded-lg font-medium transition-colors text-fg text-left',
                           isCurrentLoading
-                            ? 'bg-slate-700 text-slate-400 cursor-wait'
+                            ? 'bg-glass-hover text-fg-2 cursor-wait'
                             : !state.allowed
-                            ? 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700'
+                            ? 'text-fg-3 cursor-not-allowed glass-input'
                             : `bg-gradient-to-r ${cfg.gradient}`,
                         )}
                       >
@@ -1463,7 +1463,7 @@ ${common}
                           <span className="font-bold">{cfg.label}</span>
                         </div>
                         <div className={clsx('text-[11px] mt-0.5',
-                          state.allowed ? 'text-white/80' : 'text-slate-600')}>
+                          state.allowed ? 'text-fg' : 'text-fg-3')}>
                           {isCurrentLoading
                             ? '分析中...'
                             : state.allowed
@@ -1471,7 +1471,7 @@ ${common}
                             : state.reason}
                         </div>
                         {!state.allowed && state.nextAt && (
-                          <div className="text-[10px] text-slate-600 mt-0.5">
+                          <div className="text-[10px] text-fg-3 mt-0.5">
                             下次：{state.nextAt}
                           </div>
                         )}
@@ -1481,9 +1481,9 @@ ${common}
                 })}
               </div>
 
-              <p className="mt-2 text-[11px] text-slate-600">
+              <p className="mt-2 text-[11px] text-fg-3">
                 {provider === 'gemini' ? (
-                  <>ⓘ Gemini 免費，<span className="text-emerald-400">無時段/次數限制</span>，可隨時執行任一模式</>
+                  <>ⓘ Gemini 免費，<span className="text-ok">無時段/次數限制</span>，可隨時執行任一模式</>
                 ) : (
                   <>ⓘ Claude：每模式每日僅可執行一次（週一至週五）；每次約 10-20 秒、消耗少量 API token</>
                 )}
@@ -1491,21 +1491,21 @@ ${common}
 
               {/* Error */}
               {aiError && (
-                <div className="mt-3 px-3 py-2 rounded-lg bg-red-900/30 border border-red-800 text-red-300 text-sm">
+                <div className="mt-3 px-3 py-2 rounded-lg bg-bad/18 border border-bad/40 text-bad text-sm">
                   {aiError}
                 </div>
               )}
 
               {/* Result */}
               {aiResult && (
-                <div className="mt-3 bg-slate-800/40 border border-slate-700 rounded-lg">
-                  <div className="flex items-center justify-between px-3 py-2 border-b border-slate-700 flex-wrap gap-2">
+                <div className="mt-3 bg-glass border border-line rounded-lg">
+                  <div className="flex items-center justify-between px-3 py-2 border-b border-line flex-wrap gap-2">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs text-slate-400 font-medium">
+                      <span className="text-xs text-fg-2 font-medium">
                         {lastMode ? `${MODE_CONFIGS[lastMode].icon} ${MODE_CONFIGS[lastMode].label}結果` : '分析結果'}
                       </span>
                       {aiResultTime && (
-                        <span className="text-[10px] text-slate-600">
+                        <span className="text-[10px] text-fg-3">
                           {new Date(aiResultTime).toLocaleString('zh-TW', {
                             month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit',
                           })}
@@ -1517,18 +1517,18 @@ ${common}
                         <div className="flex items-center gap-1.5 text-[10px] flex-wrap">
                           {marketCtx.taiex && (
                             <span className={clsx('px-1.5 py-0.5 rounded',
-                              marketCtx.taiex.changePct >= 0 ? 'bg-emerald-900/40 text-emerald-300' : 'bg-red-900/40 text-red-300')}>
+                              marketCtx.taiex.changePct >= 0 ? 'bg-ok/22 text-ok' : 'bg-bad/22 text-bad')}>
                               加權 {marketCtx.taiex.changePct >= 0 ? '+' : ''}{marketCtx.taiex.changePct.toFixed(2)}%
                             </span>
                           )}
                           {marketCtx.esFutures && (
                             <span className={clsx('px-1.5 py-0.5 rounded',
-                              marketCtx.esFutures.changePct >= 0 ? 'bg-emerald-900/40 text-emerald-300' : 'bg-red-900/40 text-red-300')}>
+                              marketCtx.esFutures.changePct >= 0 ? 'bg-ok/22 text-ok' : 'bg-bad/22 text-bad')}>
                               美期 {marketCtx.esFutures.changePct >= 0 ? '+' : ''}{marketCtx.esFutures.changePct.toFixed(2)}%
                             </span>
                           )}
                           {marketCtx.usdTwd && (
-                            <span className="px-1.5 py-0.5 rounded bg-slate-700 text-slate-300">
+                            <span className="px-1.5 py-0.5 rounded bg-glass-hover text-fg-2">
                               USD/TWD {marketCtx.usdTwd.value.toFixed(2)}
                             </span>
                           )}
@@ -1548,7 +1548,7 @@ ${common}
                           localStorage.removeItem(STORAGE_LAST_PROVIDER);
                           localStorage.removeItem(STORAGE_LAST_MODE);
                         }}
-                        className="text-xs px-2 py-1 rounded bg-slate-700 hover:bg-red-900/60 text-slate-400 hover:text-red-300 transition-colors"
+                        className="text-xs px-2 py-1 rounded bg-glass-hover hover:bg-bad/22 text-fg-2 hover:text-bad transition-colors"
                         title="清空上次結果"
                       >
                         🗑
@@ -1560,7 +1560,7 @@ ${common}
                           'text-xs px-2 py-1 rounded transition-colors',
                           copyOk
                             ? 'bg-emerald-700 text-white'
-                            : 'bg-slate-700 hover:bg-slate-600 text-slate-200'
+                            : 'bg-glass-hover hover:bg-glass-active text-fg'
                         )}
                       >
                         {copyOk ? '✓ 已複製' : '📋 複製結果'}
@@ -1569,10 +1569,10 @@ ${common}
                   </div>
                   {/* AI 建議自動套用區（如有偵測到 ```json``` 區塊）*/}
                   {aiDiffs.length > 0 && (
-                    <div className="px-3 py-2 border-b border-slate-700 bg-emerald-900/10">
+                    <div className="px-3 py-2 border-b border-line bg-ok/12">
                       {!showApplyPanel ? (
                         <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <span className="text-xs text-emerald-300">
+                          <span className="text-xs text-ok">
                             💡 AI 建議更新 <span className="font-bold">{aiDiffs.length}</span> 支股票（{aiDiffs.reduce((s, d) => s + d.changes.length, 0)} 個欄位）
                           </span>
                           <button
@@ -1586,13 +1586,13 @@ ${common}
                       ) : (
                         <div className="space-y-2">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-medium text-slate-300">
+                            <span className="text-xs font-medium text-fg-2">
                               選取要套用的更新（{selectedDiffs.size}/{aiDiffs.length}）
                             </span>
                             <button
                               type="button"
                               onClick={() => setShowApplyPanel(false)}
-                              className="text-xs text-slate-500 hover:text-slate-300"
+                              className="text-xs text-fg-3 hover:text-fg-2"
                             >
                               收起
                             </button>
@@ -1606,8 +1606,8 @@ ${common}
                                   className={clsx(
                                     'flex items-start gap-2 px-2 py-1.5 rounded cursor-pointer text-xs border',
                                     isSelected
-                                      ? 'bg-emerald-900/20 border-emerald-700/60'
-                                      : 'bg-slate-800/30 border-slate-700/60 hover:bg-slate-800/60'
+                                      ? 'bg-ok/12 border-ok/40'
+                                      : 'bg-glass border-line hover:bg-glass-hover'
                                   )}
                                 >
                                   <input
@@ -1618,7 +1618,7 @@ ${common}
                                   />
                                   <div className="flex-1 min-w-0">
                                     <div className="flex items-center gap-2 flex-wrap">
-                                      <span className="font-bold text-slate-100">
+                                      <span className="font-bold text-fg">
                                         {diff.stock.stockCode} {diff.stock.stockName}
                                       </span>
                                       {/* AI 信心度 badge */}
@@ -1627,10 +1627,10 @@ ${common}
                                           title="AI 自評信心度"
                                           className={clsx(
                                             'text-[10px] px-1.5 py-0.5 rounded font-bold tabular-nums',
-                                            diff.update.confidence >= 80 ? 'bg-emerald-900/60 text-emerald-300'
-                                            : diff.update.confidence >= 50 ? 'bg-blue-900/60 text-blue-300'
-                                            : diff.update.confidence >= 30 ? 'bg-amber-900/60 text-amber-300'
-                                            : 'bg-slate-700 text-slate-400'
+                                            diff.update.confidence >= 80 ? 'bg-ok/22 text-ok'
+                                            : diff.update.confidence >= 50 ? 'bg-accent-soft text-accent-text'
+                                            : diff.update.confidence >= 30 ? 'bg-warn/22 text-warn'
+                                            : 'bg-glass-hover text-fg-2'
                                           )}
                                         >
                                           信心 {diff.update.confidence}
@@ -1639,10 +1639,10 @@ ${common}
                                     </div>
                                     <div className="mt-0.5 space-y-0.5">
                                       {diff.changes.map((c, i) => (
-                                        <div key={i} className="text-slate-400">
-                                          <span className="text-slate-500">{FIELD_LABEL[c.field]}：</span>
-                                          <span className="text-slate-600 line-through mr-1">{c.oldVal}</span>
-                                          <span className="text-emerald-300">→ {c.newVal}</span>
+                                        <div key={i} className="text-fg-2">
+                                          <span className="text-fg-3">{FIELD_LABEL[c.field]}：</span>
+                                          <span className="text-fg-3 line-through mr-1">{c.oldVal}</span>
+                                          <span className="text-ok">→ {c.newVal}</span>
                                         </div>
                                       ))}
                                     </div>
@@ -1655,7 +1655,7 @@ ${common}
                             <button
                               type="button"
                               onClick={() => setShowApplyPanel(false)}
-                              className="text-xs px-3 py-1 rounded bg-slate-700 hover:bg-slate-600 text-slate-200"
+                              className="text-xs px-3 py-1 rounded bg-glass-hover hover:bg-glass-active text-fg"
                             >
                               取消
                             </button>
@@ -1674,25 +1674,25 @@ ${common}
                   )}
 
                   {applyDone != null && (
-                    <div className="px-3 py-2 border-b border-slate-700 bg-emerald-900/30 text-xs text-emerald-300">
+                    <div className="px-3 py-2 border-b border-line bg-ok/18 text-xs text-ok">
                       ✓ 已套用 {applyDone} 項到雷達清單
                     </div>
                   )}
 
                   {/* AI 主動排除「今日不操作」清單 */}
                   {aiNoActions.length > 0 && (
-                    <div className="px-3 py-2 border-b border-slate-700 bg-slate-800/40">
-                      <div className="text-xs text-slate-400 font-medium mb-1.5">
-                        🛑 AI 建議「今日不操作」<span className="text-slate-600 ml-1">{aiNoActions.length} 支</span>
+                    <div className="px-3 py-2 border-b border-line bg-glass">
+                      <div className="text-xs text-fg-2 font-medium mb-1.5">
+                        🛑 AI 建議「今日不操作」<span className="text-fg-3 ml-1">{aiNoActions.length} 支</span>
                       </div>
                       <div className="space-y-1">
                         {aiNoActions.map(n => {
                           const stock = stocks.find(s => s.stockCode === n.stockCode);
                           return (
-                            <div key={n.stockCode} className="text-xs text-slate-400 px-2 py-1 rounded bg-slate-900/40">
-                              <span className="font-medium text-slate-300">{n.stockCode}</span>
-                              {stock && <span className="text-slate-500 ml-1">{stock.stockName}</span>}
-                              {n.reason && <span className="text-slate-500"> — {n.reason}</span>}
+                            <div key={n.stockCode} className="text-xs text-fg-2 px-2 py-1 rounded bg-glass">
+                              <span className="font-medium text-fg-2">{n.stockCode}</span>
+                              {stock && <span className="text-fg-3 ml-1">{stock.stockName}</span>}
+                              {n.reason && <span className="text-fg-3"> — {n.reason}</span>}
                             </div>
                           );
                         })}
@@ -1700,7 +1700,7 @@ ${common}
                     </div>
                   )}
 
-                  <div className="px-4 py-3 text-sm text-slate-200 leading-relaxed max-h-[500px] overflow-y-auto">
+                  <div className="px-4 py-3 text-sm text-fg leading-relaxed max-h-[500px] overflow-y-auto">
                     <ReactMarkdown
                       remarkPlugins={[remarkGfm]}
                       components={{
@@ -1711,25 +1711,25 @@ ${common}
                           </div>
                         ),
                         thead: ({ children }) => (
-                          <thead className="bg-slate-800 text-slate-300">{children}</thead>
+                          <thead className="bg-glass-hover text-fg-2">{children}</thead>
                         ),
                         th: ({ children }) => (
-                          <th className="px-2 py-1.5 border border-slate-700 text-left font-semibold whitespace-nowrap">{children}</th>
+                          <th className="px-2 py-1.5 border border-line text-left font-semibold whitespace-nowrap">{children}</th>
                         ),
                         td: ({ children }) => (
-                          <td className="px-2 py-1 border border-slate-800 align-top">{children}</td>
+                          <td className="px-2 py-1 border border-line align-top">{children}</td>
                         ),
                         tr: ({ children }) => (
-                          <tr className="hover:bg-slate-800/40">{children}</tr>
+                          <tr className="hover:bg-glass-hover">{children}</tr>
                         ),
                         // 標題層級
-                        h1: ({ children }) => <h1 className="text-base font-bold mt-4 mb-2 text-slate-100">{children}</h1>,
-                        h2: ({ children }) => <h2 className="text-sm font-bold mt-3 mb-1.5 text-slate-100 border-b border-slate-700 pb-1">{children}</h2>,
-                        h3: ({ children }) => <h3 className="text-sm font-semibold mt-2 mb-1 text-slate-200">{children}</h3>,
-                        h4: ({ children }) => <h4 className="text-sm font-medium mt-2 mb-1 text-slate-200">{children}</h4>,
+                        h1: ({ children }) => <h1 className="text-base font-bold mt-4 mb-2 text-fg">{children}</h1>,
+                        h2: ({ children }) => <h2 className="text-sm font-bold mt-3 mb-1.5 text-fg border-b border-line pb-1">{children}</h2>,
+                        h3: ({ children }) => <h3 className="text-sm font-semibold mt-2 mb-1 text-fg">{children}</h3>,
+                        h4: ({ children }) => <h4 className="text-sm font-medium mt-2 mb-1 text-fg">{children}</h4>,
                         // Bold / italic
-                        strong: ({ children }) => <strong className="font-bold text-emerald-300">{children}</strong>,
-                        em: ({ children }) => <em className="italic text-amber-300">{children}</em>,
+                        strong: ({ children }) => <strong className="font-bold text-ok">{children}</strong>,
+                        em: ({ children }) => <em className="italic text-warn">{children}</em>,
                         // 段落 + 列表
                         p: ({ children }) => <p className="my-1.5">{children}</p>,
                         ul: ({ children }) => <ul className="list-disc pl-5 my-1.5 space-y-0.5">{children}</ul>,
@@ -1737,12 +1737,12 @@ ${common}
                         li: ({ children }) => <li className="leading-relaxed">{children}</li>,
                         // 引用 + 程式碼 + 分隔線
                         blockquote: ({ children }) => (
-                          <blockquote className="border-l-2 border-blue-500 pl-3 my-2 text-slate-400 italic">{children}</blockquote>
+                          <blockquote className="border-l-2 border-accent pl-3 my-2 text-fg-2 italic">{children}</blockquote>
                         ),
                         code: ({ children }) => (
-                          <code className="bg-slate-800 px-1.5 py-0.5 rounded text-amber-300 text-xs font-mono">{children}</code>
+                          <code className="bg-glass-hover px-1.5 py-0.5 rounded text-warn text-xs font-mono">{children}</code>
                         ),
-                        hr: () => <hr className="my-3 border-slate-700" />,
+                        hr: () => <hr className="my-3 border-line" />,
                       }}
                     >
                       {displayedResult ?? aiResult}
@@ -1762,10 +1762,10 @@ ${common}
 // ── Helpers ──────────────────────────────────────────────────────
 function Section({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
   return (
-    <div className="bg-slate-900 rounded-xl border border-slate-800 p-4">
+    <div className="glass rounded-2xl p-4">
       <div className="flex items-baseline justify-between mb-3">
-        <h3 className="text-sm font-bold text-slate-100">{title}</h3>
-        {subtitle && <span className="text-xs text-slate-500">{subtitle}</span>}
+        <h3 className="text-sm font-bold text-fg">{title}</h3>
+        {subtitle && <span className="text-xs text-fg-3">{subtitle}</span>}
       </div>
       {children}
     </div>
@@ -1779,13 +1779,13 @@ function StatCard({ label, value, format, color, customValue }: {
   color?: 'emerald' | 'red' | 'slate' | 'amber';
   customValue?: React.ReactNode;
 }) {
-  const colorClass = color === 'emerald' ? 'text-emerald-400'
-    : color === 'red' ? 'text-red-400'
-    : color === 'amber' ? 'text-amber-400'
-    : 'text-slate-100';
+  const colorClass = color === 'emerald' ? 'text-ok'
+    : color === 'red' ? 'text-bad'
+    : color === 'amber' ? 'text-warn'
+    : 'text-fg';
   return (
-    <div className="bg-slate-800/40 border border-slate-800 rounded-xl px-3 py-3">
-      <div className="text-xs text-slate-500 mb-1">{label}</div>
+    <div className="bg-glass border border-line rounded-xl px-3 py-3">
+      <div className="text-xs text-fg-3 mb-1">{label}</div>
       {customValue ?? (
         <div className={clsx('text-lg font-bold tabular-nums', colorClass)}>
           {value != null && format ? format(value) : (value != null ? fmt(value) : '—')}

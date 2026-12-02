@@ -23,7 +23,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
   if (state === 'in') return <>{children}</>;
   if (state === 'out') return <Login onSuccess={() => setState('in')} />;
   return (
-    <div className="flex items-center justify-center h-screen bg-slate-950 text-slate-400 text-sm">
+    <div className="flex items-center justify-center h-screen text-fg-2 text-sm">
       {state === 'checking' ? '載入中...' : `無法連線到伺服器：${error}`}
     </div>
   );

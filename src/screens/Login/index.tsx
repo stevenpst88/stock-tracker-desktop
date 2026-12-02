@@ -47,11 +47,11 @@ export default function Login({ onSuccess }: { onSuccess: () => void }) {
   }
 
   const inputClass =
-    'w-full bg-slate-800 border border-slate-700 text-slate-200 text-sm rounded-lg px-3 py-2 focus:outline-none focus:ring-1 focus:ring-blue-500';
+    'w-full text-sm rounded-lg px-3 py-2 focus:outline-none glass-input';
 
   return (
-    <div className="flex items-center justify-center h-screen bg-slate-950 text-slate-100">
-      <div className="w-80 bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
+    <div className="flex items-center justify-center h-screen bg-transparent text-fg">
+      <div className="w-80 glass rounded-2xl p-6 space-y-4">
         <h1 className="text-lg font-semibold">Stock Tracker 登入</h1>
 
         {methods?.google && (
@@ -73,7 +73,7 @@ export default function Login({ onSuccess }: { onSuccess: () => void }) {
 
         {methods?.password && (
           <form onSubmit={submit} className="space-y-3">
-            {methods.google && <p className="text-xs text-slate-500 text-center">或使用密碼</p>}
+            {methods.google && <p className="text-xs text-fg-3 text-center">或使用密碼</p>}
             <input
               type="password"
               autoFocus={!methods.google}
@@ -86,7 +86,7 @@ export default function Login({ onSuccess }: { onSuccess: () => void }) {
             <button
               type="submit"
               disabled={busy || !password}
-              className="w-full text-sm px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition-colors disabled:opacity-50"
+              className="w-full text-sm px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-white transition-colors disabled:opacity-50"
             >
               {busy ? '登入中...' : '登入'}
             </button>
@@ -94,10 +94,10 @@ export default function Login({ onSuccess }: { onSuccess: () => void }) {
         )}
 
         {methods && !methods.google && !methods.password && (
-          <p className="text-sm text-slate-400">伺服器尚未設定登入方式。</p>
+          <p className="text-sm text-fg-2">伺服器尚未設定登入方式。</p>
         )}
-        {!methods && !error && <p className="text-sm text-slate-500">載入中...</p>}
-        {error && <p className="text-sm text-red-400">{error}</p>}
+        {!methods && !error && <p className="text-sm text-fg-3">載入中...</p>}
+        {error && <p className="text-sm text-bad">{error}</p>}
       </div>
     </div>
   );

@@ -9,18 +9,20 @@ import { UPDOWN_PRESETS, isHexColor, useUpDownSettings } from '../../theme/UpDow
 import type { UpDown } from '../../theme/UpDownColors';
 import type { FeeRecalcPreview, FeeRecalcResult } from '../../../server/services/fees.ts';
 import ReconcileSection from './Reconcile';
+import { THEME_MODES, useTheme } from '../../theme/ThemeProvider';
 
 const CASH_KEY = 'rules_holding_cash_twd';
 
 const inputClass =
-  'bg-slate-800 border border-slate-700 text-slate-200 text-sm rounded-lg px-3 py-2 focus:outline-none focus:ring-1 focus:ring-blue-500';
+  'text-sm rounded-lg px-3 py-2 focus:outline-none glass-input';
 const btnClass =
-  'text-sm px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors disabled:opacity-50';
+  'btn text-sm px-4 py-2 rounded-xl';
 
 export default function Settings() {
   return (
     <div className="p-4 md:p-6 space-y-8 max-w-5xl">
-      <h1 className="text-xl font-bold text-slate-100">設定</h1>
+      <h1 className="text-xl font-bold text-fg">設定</h1>
+      <AppearanceSection />
       <UpDownSection />
       <FeeSection />
       <ReconcileSection Section={Section} />
@@ -33,9 +35,9 @@ export default function Settings() {
 
 function Section({ title, desc, children }: { title: string; desc?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="bg-slate-900 rounded-xl border border-slate-800 p-5">
-      <h2 className="text-base font-semibold text-slate-100">{title}</h2>
-      {desc && <div className="text-xs text-slate-400 mt-1 mb-4 leading-relaxed">{desc}</div>}
+    <section className="glass rounded-2xl p-5">
+      <h2 className="text-base font-semibold text-fg">{title}</h2>
+      {desc && <div className="text-xs text-fg-2 mt-1 mb-4 leading-relaxed">{desc}</div>}
       {!desc && <div className="mb-4" />}
       {children}
     </section>
@@ -44,13 +46,13 @@ function Section({ title, desc, children }: { title: string; desc?: React.ReactN
 
 function CountsTable({ counts }: { counts: Record<string, number> }) {
   const entries = Object.entries(counts).sort(([a], [b]) => a.localeCompare(b));
-  if (entries.length === 0) return <p className="text-xs text-slate-500">（無資料表）</p>;
+  if (entries.length === 0) return <p className="text-xs text-fg-3">（無資料表）</p>;
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-1 text-xs mt-2">
       {entries.map(([t, n]) => (
-        <div key={t} className="flex justify-between gap-2 border-b border-slate-800/60 py-0.5">
-          <span className="text-slate-400 font-mono">{t}</span>
-          <span className="text-slate-200 tabular-nums">{formatTWD(n)}</span>
+        <div key={t} className="flex justify-between gap-2 border-b border-line py-0.5">
+          <span className="text-fg-2 font-mono">{t}</span>
+          <span className="text-fg tabular-nums">{formatTWD(n)}</span>
         </div>
       ))}
     </div>
@@ -111,7 +113,7 @@ function DataPortabilitySection() {
           {exporting ? '匯出中...' : '匯出全部資料（JSON）'}
         </button>
         <button
-          className={clsx(btnClass, 'border-amber-700/60 text-amber-200')}
+          className={clsx(btnClass, 'border-warn/40 text-warn')}
           onClick={() => setConfirmOpen(true)}
           disabled={exporting || importing}
         >
@@ -122,14 +124,14 @@ function DataPortabilitySection() {
       {exportResult && (
         <div className="mt-4 text-sm">
           {exportResult.ok ? (
-            <div className="rounded-lg border border-emerald-800/60 bg-emerald-950/30 p-3">
-              <p className="text-emerald-300">已匯出：<span className="font-mono break-all">{exportResult.path}</span></p>
+            <div className="rounded-lg border border-ok/40 bg-ok/18 p-3">
+              <p className="text-ok">已匯出：<span className="font-mono break-all">{exportResult.path}</span></p>
               <CountsTable counts={exportResult.counts} />
             </div>
           ) : exportResult.canceled ? (
-            <p className="text-slate-500 text-xs">已取消匯出</p>
+            <p className="text-fg-3 text-xs">已取消匯出</p>
           ) : (
-            <p className="text-red-400">匯出失敗：{exportResult.error}</p>
+            <p className="text-bad">匯出失敗：{exportResult.error}</p>
           )}
         </div>
       )}
@@ -137,34 +139,34 @@ function DataPortabilitySection() {
       {importResult && (
         <div className="mt-4 text-sm">
           {importResult.ok ? (
-            <div className="rounded-lg border border-emerald-800/60 bg-emerald-950/30 p-3 space-y-2">
-              <p className="text-emerald-300">
+            <div className="rounded-lg border border-ok/40 bg-ok/18 p-3 space-y-2">
+              <p className="text-ok">
                 匯入完成（來源：{importResult.source === 'db' ? 'SQLite .db' : 'JSON'}）
               </p>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-fg-2">
                 匯入前備份：<BackupRef path={importResult.backupPath} />
               </p>
               <CountsTable counts={importResult.imported} />
               {importResult.skipped.length > 0 && (
-                <p className="text-xs text-slate-400">略過（目前版本沒有的資料表）：{importResult.skipped.join(', ')}</p>
+                <p className="text-xs text-fg-2">略過（目前版本沒有的資料表）：{importResult.skipped.join(', ')}</p>
               )}
               {importResult.warnings.length > 0 && (
-                <ul className="text-xs text-yellow-300 list-disc pl-5 space-y-0.5">
+                <ul className="text-xs text-warn list-disc pl-5 space-y-0.5">
                   {importResult.warnings.map((w, i) => <li key={i}>{w}</li>)}
                 </ul>
               )}
               <div className="flex items-center gap-3 pt-1">
-                <span className="text-xs text-slate-300">請重新載入畫面以顯示匯入後的資料。</span>
+                <span className="text-xs text-fg-2">請重新載入畫面以顯示匯入後的資料。</span>
                 <button className={btnClass} onClick={() => window.location.reload()}>重新載入</button>
               </div>
             </div>
           ) : importResult.canceled ? (
-            <p className="text-slate-500 text-xs">已取消匯入</p>
+            <p className="text-fg-3 text-xs">已取消匯入</p>
           ) : (
-            <div className="rounded-lg border border-red-800/60 bg-red-950/30 p-3">
-              <p className="text-red-400">匯入失敗：{importResult.error}</p>
+            <div className="rounded-lg border border-bad/40 bg-bad/18 p-3">
+              <p className="text-bad">匯入失敗：{importResult.error}</p>
               {importResult.backupPath && (
-                <p className="text-xs text-slate-400 mt-1">
+                <p className="text-xs text-fg-2 mt-1">
                   匯入前備份：<BackupRef path={importResult.backupPath} />
                 </p>
               )}
@@ -175,19 +177,19 @@ function DataPortabilitySection() {
 
       {confirmOpen && (
         <Modal title="確認匯入" onClose={() => setConfirmOpen(false)}>
-          <div className="space-y-3 text-sm text-slate-300">
-            <p className="text-red-300 font-medium">
+          <div className="space-y-3 text-sm text-fg-2">
+            <p className="text-bad font-medium">
               匯入會「取代」目前的所有資料（檔案中包含的資料表會先清空再寫入）。
             </p>
             {isWeb ? (
               <>
                 <p>匯入前會自動把目前的資料備份在伺服器資料庫內（保留最近 3 份），匯入後可下載。</p>
-                <p className="text-xs text-slate-400">下一步會開啟檔案選擇視窗，請選 JSON 匯出檔。</p>
+                <p className="text-xs text-fg-2">下一步會開啟檔案選擇視窗，請選 JSON 匯出檔。</p>
               </>
             ) : (
               <>
                 <p>匯入前會自動把目前的資料庫備份到 app 資料夾下的 <span className="font-mono">backups/</span>。</p>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-fg-2">
                   下一步會開啟檔案選擇視窗，可選 JSON 匯出檔或 stock-tracker.db。
                   選 .db 時，若有 -wal / -shm 檔請放在同一資料夾。
                 </p>
@@ -212,9 +214,23 @@ function DataPortabilitySection() {
 /** 桌面版：備份檔路徑；網頁版：伺服器內備份的下載連結 */
 function BackupRef({ path }: { path: string }) {
   if (isWeb && path.startsWith('/api/data/backups/')) {
-    return <a className="text-blue-400 underline" href={path}>下載匯入前備份（JSON）</a>;
+    return <a className="text-accent-text underline" href={path}>下載匯入前備份（JSON）</a>;
   }
-  return <span className="font-mono break-all text-slate-300">{path}</span>;
+  return <span className="font-mono break-all text-fg-2">{path}</span>;
+}
+
+// ── 外觀（淺色／深色）──────────────────────────────────────
+function AppearanceSection() {
+  const { mode, setMode } = useTheme();
+  return (
+    <Section title="外觀" desc="玻璃質感介面的淺色或深色主題。「自動」會跟著裝置的系統設定切換；只記在這台裝置的瀏覽器／App 上。">
+      <div className="seg">
+        {THEME_MODES.map(m => (
+          <button key={m.key} aria-pressed={mode === m.key} onClick={() => setMode(m.key)}>{m.label}</button>
+        ))}
+      </div>
+    </Section>
+  );
 }
 
 // ── 漲跌顏色 ───────────────────────────────────────────
@@ -245,7 +261,7 @@ function UpDownSection() {
           <button
             key={p.key}
             onClick={() => apply(p.colors)}
-            className={clsx(btnClass, activePreset === p.key && 'ring-1 ring-blue-500 text-white')}
+            className={clsx(btnClass, activePreset === p.key && 'ring-1 ring-accent text-fg')}
           >
             {p.label}
           </button>
@@ -253,7 +269,7 @@ function UpDownSection() {
       </div>
       <div className="flex flex-wrap items-center gap-6 text-sm">
         {(['up', 'down'] as const).map(k => (
-          <label key={k} className="flex items-center gap-2 text-slate-300">
+          <label key={k} className="flex items-center gap-2 text-fg-2">
             {k === 'up' ? '漲' : '跌'}
             <input
               type="color"
@@ -265,17 +281,17 @@ function UpDownSection() {
                 if (timer.current) clearTimeout(timer.current);
                 timer.current = setTimeout(() => { if (isHexColor(next[k])) apply(next); }, 400);
               }}
-              className="w-10 h-8 bg-transparent border border-slate-700 rounded cursor-pointer"
+              className="w-10 h-8 bg-transparent border border-line rounded cursor-pointer"
             />
-            <span className="font-mono text-xs text-slate-500">{draft[k]}</span>
+            <span className="font-mono text-xs text-fg-3">{draft[k]}</span>
           </label>
         ))}
         <span className="tabular-nums">
           預覽：<span style={{ color: draft.up }}>▲ +1.23%</span>
-          <span className="mx-2 text-slate-600">／</span>
+          <span className="mx-2 text-fg-3">／</span>
           <span style={{ color: draft.down }}>▼ -1.23%</span>
         </span>
-        {msg && <span className={clsx('text-xs', msg.ok ? 'text-slate-300' : 'text-red-400')}>{msg.text}</span>}
+        {msg && <span className={clsx('text-xs', msg.ok ? 'text-fg-2' : 'text-bad')}>{msg.text}</span>}
       </div>
     </Section>
   );
@@ -351,43 +367,43 @@ function FeeSection() {
     >
       <div className="flex flex-wrap items-end gap-4 text-sm">
         <label className="space-y-1">
-          <div className="text-xs text-slate-400">折扣（折）</div>
+          <div className="text-xs text-fg-2">折扣（折）</div>
           <input className={clsx(inputClass, 'w-28')} placeholder="不打折" value={discountZhe} onChange={e => setDiscountZhe(e.target.value)} />
         </label>
         <label className="space-y-1">
-          <div className="text-xs text-slate-400">最低手續費（元）</div>
+          <div className="text-xs text-fg-2">最低手續費（元）</div>
           <input className={clsx(inputClass, 'w-28')} placeholder="0" value={minFee} onChange={e => setMinFee(e.target.value)} />
         </label>
         <button className={btnClass} onClick={saveSettings}>儲存</button>
-        <button className={clsx(btnClass, 'border-amber-700/60 text-amber-200')} onClick={openPreview} disabled={busy}>
+        <button className={clsx(btnClass, 'border-warn/40 text-warn')} onClick={openPreview} disabled={busy}>
           重算現有交易手續費…
         </button>
       </div>
-      {msg && <p className={clsx('text-xs mt-3', msg.ok ? 'text-slate-300' : 'text-red-400')}>{msg.text}</p>}
+      {msg && <p className={clsx('text-xs mt-3', msg.ok ? 'text-fg-2' : 'text-bad')}>{msg.text}</p>}
       {result && (
-        <div className="mt-3 text-sm rounded-lg border border-slate-700 bg-slate-800/40 p-3 space-y-1">
-          <p className="text-slate-200">已重算 {result.updated} 筆交易的手續費，合計 {result.feeDiff > 0 ? '+' : ''}{formatTWD(result.feeDiff)} 元；FIFO 成本與已實現損益已一併更新。</p>
-          {result.backupPath && <p className="text-xs text-slate-400">重算前備份：<BackupRef path={result.backupPath} /></p>}
+        <div className="mt-3 text-sm rounded-lg border border-line bg-glass p-3 space-y-1">
+          <p className="text-fg">已重算 {result.updated} 筆交易的手續費，合計 {result.feeDiff > 0 ? '+' : ''}{formatTWD(result.feeDiff)} 元；FIFO 成本與已實現損益已一併更新。</p>
+          {result.backupPath && <p className="text-xs text-fg-2">重算前備份：<BackupRef path={result.backupPath} /></p>}
         </div>
       )}
 
       {preview && (
         <Modal title="重算現有交易手續費" onClose={() => setPreview(null)}>
-          <div className="space-y-3 text-sm text-slate-300">
+          <div className="space-y-3 text-sm text-fg-2">
             <p>
               依目前設定（{preview.config.discount < 1 ? `${Math.round(preview.config.discount * 1000) / 100} 折` : '不打折'}、
-              最低 {preview.config.minFee} 元），共有 <b className="text-slate-100">{preview.changes.length}</b> 筆買賣的手續費會改變，
-              合計 <b className="text-slate-100">{preview.feeDiff > 0 ? '+' : ''}{formatTWD(preview.feeDiff)}</b> 元。
+              最低 {preview.config.minFee} 元），共有 <b className="text-fg">{preview.changes.length}</b> 筆買賣的手續費會改變，
+              合計 <b className="text-fg">{preview.feeDiff > 0 ? '+' : ''}{formatTWD(preview.feeDiff)}</b> 元。
             </p>
             {preview.changes.length > 0 && (
-              <div className="max-h-56 overflow-y-auto border border-slate-800 rounded-lg">
+              <div className="max-h-56 overflow-y-auto border border-line rounded-lg">
                 <table className="w-full text-xs">
-                  <thead className="text-slate-500 sticky top-0 bg-slate-900">
+                  <thead className="text-fg-3 sticky top-0 bg-glass">
                     <tr><th className="text-left px-2 py-1">日期</th><th className="text-left px-2 py-1">代號</th><th className="px-2 py-1">類型</th><th className="text-right px-2 py-1">手續費</th></tr>
                   </thead>
                   <tbody>
                     {preview.changes.map(c => (
-                      <tr key={c.id} className="border-t border-slate-800">
+                      <tr key={c.id} className="border-t border-line">
                         <td className="px-2 py-1">{c.date}</td><td className="px-2 py-1">{c.stockCode}</td>
                         <td className="px-2 py-1 text-center">{c.type === 'BUY' ? '買' : '賣'}</td>
                         <td className="px-2 py-1 text-right tabular-nums">{c.oldFee} → {c.newFee}</td>
@@ -398,14 +414,14 @@ function FeeSection() {
               </div>
             )}
             {preview.taxMismatches.length > 0 && (
-              <div className="text-xs text-amber-300 space-y-0.5">
+              <div className="text-xs text-warn space-y-0.5">
                 <p>以下賣出的證交稅與規定試算不同，不會自動修改，請自行確認：</p>
                 {preview.taxMismatches.map(t => (
                   <p key={t.id}>・{t.date} {t.stockCode}：記錄 {t.recorded} 元，試算 {t.expected} 元</p>
                 ))}
               </div>
             )}
-            <p className="text-xs text-slate-400">執行前會自動備份目前資料；FIFO 批次成本與已實現損益會依新手續費重新計算。</p>
+            <p className="text-xs text-fg-2">執行前會自動備份目前資料；FIFO 批次成本與已實現損益會依新手續費重新計算。</p>
             <div className="flex justify-end gap-3 pt-1">
               <button className={btnClass} onClick={() => setPreview(null)}>取消</button>
               <button
@@ -484,24 +500,24 @@ function ClassificationSection() {
       desc="分類與產業為手動填寫，用於「規則檢查」。分類變更立即儲存；產業欄位在離開輸入框時儲存。"
     >
       {loading ? (
-        <p className="text-slate-400 text-sm">載入中...</p>
+        <p className="text-fg-2 text-sm">載入中...</p>
       ) : loadError ? (
-        <p className="text-red-400 text-sm">{loadError}</p>
+        <p className="text-bad text-sm">{loadError}</p>
       ) : stocks.length === 0 ? (
-        <p className="text-slate-500 text-sm">尚無股票資料</p>
+        <p className="text-fg-3 text-sm">尚無股票資料</p>
       ) : (
         <>
           <p className="text-xs mb-3">
-            <span className={unclassified > 0 ? 'text-yellow-300' : 'text-slate-400'}>
+            <span className={unclassified > 0 ? 'text-warn' : 'text-fg-2'}>
               未分類 {unclassified} 檔
             </span>
-            {heldUnclassified > 0 && <span className="text-yellow-300">（其中 {heldUnclassified} 檔目前有持股）</span>}
-            <span className="text-slate-500">　共 {stocks.length} 檔</span>
+            {heldUnclassified > 0 && <span className="text-warn">（其中 {heldUnclassified} 檔目前有持股）</span>}
+            <span className="text-fg-3">　共 {stocks.length} 檔</span>
           </p>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-xs text-slate-500 border-b border-slate-800">
+                <tr className="text-xs text-fg-3 border-b border-line">
                   <th className="px-3 py-2 text-left">代號</th>
                   <th className="px-3 py-2 text-left">名稱</th>
                   <th className="px-3 py-2 text-left">市場</th>
@@ -516,11 +532,11 @@ function ClassificationSection() {
                   const held = shares.get(s.code) ?? 0;
                   const st = status[s.code];
                   return (
-                    <tr key={s.code} className="border-b border-slate-800/60">
-                      <td className="px-3 py-2 font-mono text-slate-200">{s.code}</td>
-                      <td className="px-3 py-2 text-slate-300">{s.name}</td>
-                      <td className="px-3 py-2 text-slate-400 text-xs">{s.market}</td>
-                      <td className={clsx('px-3 py-2 text-right tabular-nums', held > 0 ? 'text-slate-200' : 'text-slate-600')}>
+                    <tr key={s.code} className="border-b border-line">
+                      <td className="px-3 py-2 font-mono text-fg">{s.code}</td>
+                      <td className="px-3 py-2 text-fg-2">{s.name}</td>
+                      <td className="px-3 py-2 text-fg-2 text-xs">{s.market}</td>
+                      <td className={clsx('px-3 py-2 text-right tabular-nums', held > 0 ? 'text-fg' : 'text-fg-3')}>
                         {formatTWD(held)}
                       </td>
                       <td className="px-3 py-2">
@@ -530,7 +546,7 @@ function ClassificationSection() {
                             const v = e.target.value === '' ? null : (e.target.value as StockCategory);
                             save(s.code, v, s.industry);
                           }}
-                          className={clsx(inputClass, 'py-1 text-xs', s.category == null && 'border-yellow-700/60')}
+                          className={clsx(inputClass, 'py-1 text-xs', s.category == null && 'border-warn/40')}
                         >
                           <option value="">未分類</option>
                           {STOCK_CATEGORIES.map(c => (
@@ -553,9 +569,9 @@ function ClassificationSection() {
                         />
                       </td>
                       <td className="px-3 py-2 text-xs">
-                        {st?.state === 'saving' && <span className="text-slate-500">儲存中…</span>}
-                        {st?.state === 'saved' && <span className="text-emerald-400">✓ 已儲存</span>}
-                        {st?.state === 'error' && <span className="text-red-400" title={st.msg}>儲存失敗</span>}
+                        {st?.state === 'saving' && <span className="text-fg-3">儲存中…</span>}
+                        {st?.state === 'saved' && <span className="text-ok">✓ 已儲存</span>}
+                        {st?.state === 'error' && <span className="text-bad" title={st.msg}>儲存失敗</span>}
                       </td>
                     </tr>
                   );
@@ -604,7 +620,7 @@ function CashSection() {
   return (
     <Section title="持股帳現金" desc="持股帳可動用現金，用於規則檢查的現金占比">
       <div className="flex items-center gap-3">
-        <span className="text-sm text-slate-400">TWD</span>
+        <span className="text-sm text-fg-2">TWD</span>
         <input
           type="number"
           min={0}
@@ -617,9 +633,9 @@ function CashSection() {
           placeholder="0"
         />
         {value.trim() !== '' && Number.isFinite(Number(value)) && (
-          <span className="text-xs text-slate-500">{formatTWD(Number(value))} 元</span>
+          <span className="text-xs text-fg-3">{formatTWD(Number(value))} 元</span>
         )}
-        {msg && <span className={clsx('text-xs', msg.ok ? 'text-emerald-400' : 'text-red-400')}>{msg.text}</span>}
+        {msg && <span className={clsx('text-xs', msg.ok ? 'text-ok' : 'text-bad')}>{msg.text}</span>}
       </div>
     </Section>
   );
