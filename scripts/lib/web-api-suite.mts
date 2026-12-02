@@ -253,6 +253,35 @@ export async function runWebApiSuite(label: string, mods: SuiteModules): Promise
       for (const c of ['MOVE1', 'MOVE2']) assert.equal((await call(`/api/stocks/${c}`, { method: 'DELETE' })).status, 204);
     });
 
+    await test('reconcile：券商 CSV 預覽 → 勾選套用（附備份）→ 再預覽沒有差異；輸入驗證', async () => {
+      assert.equal((await call('/api/stocks', { method: 'POST', body: { code: 'REC1', name: '對帳一', market: 'TWSE' } })).status, 200);
+      const id = (await call('/api/transactions', { method: 'POST', body: { stockCode: 'REC1', type: 'BUY', date: '2026-03-05', shares: 20, pricePerShare: 1990, brokerageFee: 15, transactionTax: 0 } })).data;
+      const csv = { kind: 'lots', skipped: [], rows: [{ name: '對帳一', shares: 20, price: 1900, cost: 38015, date: '2026-03-05', orderNo: 'x1' }] };
+      const pv = await call('/api/reconcile/preview', { method: 'POST', body: { csv } });
+      assert.equal(pv.status, 200);
+      assert.equal(pv.data.actions.length, 1);
+      assert.equal(pv.data.actions[0].kind, 'updateBuy');
+      assert.equal(pv.data.actions[0].patch.price, 1900);
+      // 預覽是唯讀：交易還沒變
+      assert.equal((await call('/api/transactions?stockCode=REC1')).data[0].pricePerShare, 1990);
+      assert.equal((await call('/api/reconcile/apply', { method: 'POST', body: { csv, selected: pv.data.actions.map((a: { id: string }) => a.id) }, noHeader: true })).status, 403, 'CSRF 標頭');
+      const ap = await call('/api/reconcile/apply', { method: 'POST', body: { csv, selected: pv.data.actions.map((a: { id: string }) => a.id) } });
+      assert.equal(ap.status, 200);
+      assert.equal(ap.data.applied, 1);
+      assert.match(ap.data.backupPath, /^\/api\/data\/backups\/\d+$/);
+      const t = (await call('/api/transactions?stockCode=REC1')).data[0];
+      assert.equal(t.pricePerShare, 1900);
+      assert.match(t.notes, /委託書:x1/);
+      assert.equal((await call('/api/reconcile/preview', { method: 'POST', body: { csv } })).data.actions.length, 0);
+      // 驗證
+      assert.equal((await call('/api/reconcile/preview', { method: 'POST', body: { csv: { kind: 'x', rows: [] } } })).status, 400);
+      assert.equal((await call('/api/reconcile/preview', { method: 'POST', body: { csv: { kind: 'lots', rows: [{ name: 'a', shares: -1, price: 1, cost: 1, date: '2026-01-01' }] } } })).status, 400);
+      assert.equal((await call('/api/reconcile/preview', { method: 'POST', body: { csv }, noCookie: true })).status, 401);
+      // 清理
+      assert.equal((await call(`/api/transactions/${id}`, { method: 'DELETE' })).status, 204);
+      assert.equal((await call('/api/stocks/REC1', { method: 'DELETE' })).status, 204);
+    });
+
     await test('portfolio：summary / history / realized / yearly', async () => {
       const s = await call('/api/portfolio/summary');
       assert.equal(s.status, 200);

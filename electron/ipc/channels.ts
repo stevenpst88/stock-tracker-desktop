@@ -53,6 +53,9 @@ export const IPC = {
 
   FEES_RECALC_PREVIEW:  'fees:recalc-preview',
   FEES_RECALC_APPLY:    'fees:recalc-apply',
+
+  RECONCILE_PREVIEW:    'reconcile:preview',
+  RECONCILE_APPLY:      'reconcile:apply',
 } as const;
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC];

@@ -5,6 +5,8 @@ import { IPC } from './channels';
 import { getAppDb, getDb } from '../database/index';
 import { writeExportFile, importFromFile, defaultExportFileName, backupDatabase } from '../services/dataPortability.ts';
 import { applyFeeRecalc, previewFeeRecalc } from '../../server/services/fees.ts';
+import { applyReconcile, buildReconcilePlan } from '../../server/services/reconcile.ts';
+import type { BrokerCsv } from '../../shared/brokerCsv.ts';
 import { listStocks, addStock, deleteStock, updateStockMeta } from '../../server/services/stocks.ts';
 import {
   listTransactions, addTransaction, updateTransaction, deleteTransaction, calcFeesForInput, importDividends,
@@ -77,6 +79,14 @@ export function registerHandlers(priceService: PriceService, marketService: Mark
 
   // --- 規則檢查（唯讀，不產生任何買賣建議） ---
   ipcMain.handle(IPC.RULES_CHECK, (): Promise<RulesCheckResponse> => runRulesCheck(db, priceService));
+
+  // --- 券商 CSV 對帳（預覽唯讀；套用前先用 VACUUM INTO 備份整顆 DB） ---
+  ipcMain.handle(IPC.RECONCILE_PREVIEW, (_e, csv: BrokerCsv) => buildReconcilePlan(db, csv));
+  ipcMain.handle(IPC.RECONCILE_APPLY, async (_e, csv: BrokerCsv, selected: string[]) => {
+    const backupPath = await backupDatabase(db, path.join(app.getPath('userData'), 'backups'));
+    const out = await applyReconcile(db, csv, selected);
+    return { ...out, backupPath };
+  });
 
   // --- 手續費重算（執行前先用 VACUUM INTO 備份整顆 DB） ---
   ipcMain.handle(IPC.FEES_RECALC_PREVIEW, () => previewFeeRecalc(db));

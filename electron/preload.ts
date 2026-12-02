@@ -7,6 +7,8 @@ import type {
 import type { RulesCheckResponse } from '../shared/rules';
 import type { MarketBar, MarketBoard, MarketKey, MarketRange } from '../shared/market';
 import type { FeeRecalcPreview, FeeRecalcResult } from '../server/services/fees.ts';
+import type { ReconcilePlan } from '../server/services/reconcile.ts';
+import type { BrokerCsv } from '../shared/brokerCsv';
 
 const api = {
   stocks: {
@@ -68,6 +70,11 @@ const api = {
   },
   rules: {
     check: (): Promise<RulesCheckResponse> => ipcRenderer.invoke(IPC.RULES_CHECK),
+  },
+  reconcile: {
+    preview: (csv: BrokerCsv): Promise<ReconcilePlan> => ipcRenderer.invoke(IPC.RECONCILE_PREVIEW, csv),
+    apply: (csv: BrokerCsv, selected: string[]): Promise<{ applied: number; ignored: string[]; backupPath?: string }> =>
+      ipcRenderer.invoke(IPC.RECONCILE_APPLY, csv, selected),
   },
   fees: {
     previewRecalc: (): Promise<FeeRecalcPreview> => ipcRenderer.invoke(IPC.FEES_RECALC_PREVIEW),
