@@ -20,7 +20,7 @@ const btnClass =
 
 export default function Settings() {
   return (
-    <div className="p-4 desk:p-6 space-y-8 max-w-5xl">
+    <div className="p-4 desk:p-6 space-y-8 max-w-5xl desk:max-w-[90rem]">
       <h1 className="text-xl font-bold text-fg">設定</h1>
       <AppearanceSection />
       <UpDownSection />
