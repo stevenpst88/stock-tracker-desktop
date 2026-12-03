@@ -18,7 +18,8 @@ export async function saveCommentary(db: DbExecutor, c: RiskCommentary): Promise
 /** 容易寫反的方向由程式判定，附在數據後面讓模型照用 */
 function verdicts(board: RiskBoard): string[] {
   const items = board.groups.flatMap(g => g.items);
-  const lit = items.filter(i => i.level === 'red' || i.level === 'yellow').map(i => i.label);
+  const lit = items.filter(i => i.level === 'red' || i.level === 'yellow')
+    .map(i => `${i.label}（${i.level === 'red' ? '警示' : '留意'}）`);
   const out = [lit.length > 0 ? `亮燈的指標只有：${lit.join('、')}。` : '沒有任何指標亮燈。'];
   for (const i of items) {
     if (!i.direction) continue;
@@ -43,6 +44,8 @@ export function buildPrompt(facts: string): string {
 - 數字一律用阿拉伯數字（例如 5.08%、17bp、49.1 億），不可寫成中文數字，不可寫「百分之」（一律用 %），不可四捨五入。
 - 「僅供參考」「未達門檻」的項目不可描述成警訊，小幅變動不可誇大。
 - 已經高於門檻的水位不可寫「逼近」。
+- 燈號等級照數據寫：「留意」就寫留意，不可升級寫成「警示」或「紅燈」。
+- 不做安撫或樂觀判斷，不寫「無需擔憂」「可以放心」「風險可控」「整體穩定」之類；「未達門檻」只代表沒超過固定門檻，不代表沒有風險。
 - 不得給任何買賣、加減碼、進出場建議；全文不要出現「加碼」「減碼」「進場」「出場」「停利」這些詞。
 - 法人動向只用「買超」「賣超」描述，方向照程式判定；不要寫「賣壓」「買壓」。
 - 寫「升值」「貶值」時，同一句裡的主詞一定是「台幣」，例如「台幣升值 0.5%」；不可寫「美元兌台幣升值」。
@@ -60,6 +63,11 @@ const ADVICE = /建議[^。，]{0,6}(買|賣|布局|持有)|加碼|減碼|進場
 
 // 中文數字寫成的量值會繞過比對，直接退回
 const CJK_AMOUNT = /百分之|[零〇一二兩三四五六七八九十百千]+(點[零〇一二三四五六七八九]+|\s*[%％億]|個?基點)/;
+
+// 沒有紅燈時提到「警示」「紅燈」就是把等級寫高了；「未達警示門檻」這類否定句不算
+const RED_WORD = /(?<!(?:未|沒有|並無|尚無)[^，。；]{0,6})(警示|紅燈)/;
+// 門檻沒到不代表安全，不讓模型替讀者下「可以放心」的結論
+const REASSURE = /(無需|不必|無須|毋須|不用|不需)[^，。；]{0,4}擔|放心|樂觀|風險(可控|不大|有限|很低|較低|偏低)|無虞|不足為(慮|懼)|整體[^，。；]{0,10}(穩定|穩健|安全)/;
 
 // 數據裡沒有的指標或價位；facts 本身出現過的詞不算
 const BEYOND = /前波|高點|低點|支撐(位|點|區|關卡)|壓力(位|區|關卡)|突破|跌破|站上|均線|季線|月線|年線|量能|成交量|價位|點位|K ?線|加權|融資|期貨|營收|財報/g;
@@ -122,6 +130,12 @@ export function checkCommentary(text: string, facts: string): string[] {
   if (advice) problems.push(`出現買賣建議用語「${advice[0]}」`);
   const beyond = [...new Set(t.match(BEYOND) ?? [])].filter(w => !facts.includes(w));
   if (beyond.length > 0) problems.push(`提到數據裡沒有的指標或價位：${beyond.join('、')}`);
+  if (!facts.includes('目前狀態：警示')) {
+    const red = RED_WORD.exec(t);
+    if (red) problems.push(`沒有任何指標是紅燈，不可寫「${red[1]}」；黃燈的用語是「留意」`);
+  }
+  const calm = REASSURE.exec(t);
+  if (calm) problems.push(`不要寫安撫或樂觀判斷「${calm[0]}」`);
   problems.push(...checkDirections(t, facts));
   return [...new Set(problems)];
 }
