@@ -32,9 +32,10 @@ if (board.failed.length > 3) fail(`太多指標抓不到（${board.failed.join('
 const dataAsOf = board.groups.flatMap(g => g.items).map(i => i.asOf ?? '').sort().at(-1)!;
 const facts = buildFacts(board);
 
+const MAX_ATTEMPTS = 5; // 每版只要幾秒，多給幾次比當天沒有解讀好
 let text = '';
 let problems: string[] = [];
-for (let attempt = 1; attempt <= 3; attempt++) {
+for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
   const retry = problems.length > 0 ? `\n\n上一版有問題，請修正：${problems.join('；')}` : '';
   const res = await fetch(`${ollama}/api/generate`, {
     method: 'POST',
@@ -47,7 +48,7 @@ for (let attempt = 1; attempt <= 3; attempt++) {
   if (problems.length === 0) break;
   console.warn(`[risk-commentary] 第 ${attempt} 版未通過：${problems.join('；')}`);
 }
-if (problems.length > 0) fail('三次都未通過核對，不送出');
+if (problems.length > 0) fail(`${MAX_ATTEMPTS} 次都未通過核對，不送出`);
 console.log(text);
 if (!dryRun) {
   const res = await fetch(`${target}/api/risk/commentary`, {

@@ -15,18 +15,40 @@ export async function saveCommentary(db: DbExecutor, c: RiskCommentary): Promise
   await setSetting(db, COMMENTARY_KEY, JSON.stringify(c));
 }
 
+/** 容易寫反的方向由程式判定，附在數據後面讓模型照用 */
+function verdicts(board: RiskBoard): string[] {
+  const items = board.groups.flatMap(g => g.items);
+  const lit = items.filter(i => i.level === 'red' || i.level === 'yellow').map(i => i.label);
+  const out = [lit.length > 0 ? `亮燈的指標只有：${lit.join('、')}。` : '沒有任何指標亮燈。'];
+  for (const i of items) {
+    if (!i.direction) continue;
+    if (i.key === 'foreign' || i.key === 'trust' || i.key === 'dealer') {
+      out.push(`${i.label}當日是${i.direction === 'up' ? '買超' : '賣超'}。`);
+    }
+    // 匯價是「1 美元兌幾台幣」，數字上升代表台幣貶值
+    if (i.key === 'usdTwd') out.push(`近幾日是台幣${i.direction === 'up' ? '貶值' : '升值'}。`);
+  }
+  return out;
+}
+
 export function buildFacts(board: RiskBoard): string {
-  return board.groups.flatMap(g => g.items.map(i => `[${g.label}] ${i.label}：${i.explain.now}`)).join('\n');
+  const lines = board.groups.flatMap(g => g.items.map(i => `[${g.label}] ${i.label}：${i.explain.now}`));
+  return [...lines, '', '程式判定（方向照這裡寫，不可寫反）：', ...verdicts(board)].join('\n');
 }
 
 export function buildPrompt(facts: string): string {
   return `你是台股風險解讀助手。只能根據下列數據，用繁體中文寫 250 字內，分三段：今天最需要注意什麼、指標之間互相支持或矛盾之處、開盤後可觀察什麼。
 規則：
 - 不得杜撰數字、新聞或原因；引用數字必須和數據完全一致。
-- 數字一律用阿拉伯數字（例如 5.08%、17bp、49.1 億），不可寫成中文數字，不可四捨五入。
+- 數字一律用阿拉伯數字（例如 5.08%、17bp、49.1 億），不可寫成中文數字，不可寫「百分之」（一律用 %），不可四捨五入。
 - 「僅供參考」「未達門檻」的項目不可描述成警訊，小幅變動不可誇大。
 - 已經高於門檻的水位不可寫「逼近」。
-- 不得給任何買賣、加減碼、進出場建議；全文不要出現「加碼」「減碼」「進場」「出場」「停利」這些詞，描述法人動向用「買超」「賣超」。
+- 不得給任何買賣、加減碼、進出場建議；全文不要出現「加碼」「減碼」「進場」「出場」「停利」這些詞。
+- 法人動向只用「買超」「賣超」描述，方向照程式判定；不要寫「賣壓」「買壓」。
+- 寫「升值」「貶值」時，同一句裡的主詞一定是「台幣」，例如「台幣升值 0.5%」；不可寫「美元兌台幣升值」。
+- 數據裡沒有台股大盤指數、股價價位、技術線型、成交量、融資、期貨、營收、財報或新聞，全文不要提到，也不要寫「前波高點」「支撐位」「突破」「量能」。
+- 法人只有單日資料時，不可寫「持續流入」「連續買超」之類的趨勢。
+- 第三段只能挑上面列出的指標來追蹤，例如法人買賣超是否轉向、台幣走勢、美債殖利率的變化。
 - 純文字，不用 Markdown。
 
 數據：
@@ -39,7 +61,54 @@ const ADVICE = /建議[^。，]{0,6}(買|賣|布局|持有)|加碼|減碼|進場
 // 中文數字寫成的量值會繞過比對，直接退回
 const CJK_AMOUNT = /百分之|[零〇一二兩三四五六七八九十百千]+(點[零〇一二三四五六七八九]+|\s*[%％億]|個?基點)/;
 
-/** 可機器檢查的問題；空陣列 = 通過。語意是否誇大無法在這裡判斷。 */
+// 數據裡沒有的指標或價位；facts 本身出現過的詞不算
+const BEYOND = /前波|高點|低點|支撐(位|點|區|關卡)|壓力(位|區|關卡)|突破|跌破|站上|均線|季線|月線|年線|量能|成交量|價位|點位|K ?線|加權|融資|期貨|營收|財報/g;
+// 假設語氣要出現在相反方向的詞「之前」：「是否轉為賣超」可以，「賣超是否收斂」不行
+const HYPOTHETICAL = /是否|能否|若|如果|會不會|可能/;
+const CLAUSE_BREAK = /[。，；！？\n]/;
+
+/** 方向寫反、主詞不清、把單日當趨勢 */
+function checkDirections(t: string, facts: string): string[] {
+  const problems: string[] = [];
+  const clauses = t.split(CLAUSE_BREAK);
+  const sides = ['外資', '投信', '自營商'].flatMap(who => {
+    const m = new RegExp(`${who}(買超|賣超) [\\d.]+ 億`).exec(facts);
+    return m ? [{ who, side: m[1] }] : [];
+  });
+  // 三方同向時，「法人」整體也不能寫反
+  if (sides.length === 3 && sides.every(x => x.side === sides[0].side)) sides.push({ who: '法人', side: sides[0].side });
+  const twd = /台幣(升值|貶值) [\d.]+%/.exec(facts)?.[1];
+
+  for (const c of clauses) {
+    if (/賣壓|買壓/.test(c)) problems.push('不要寫「賣壓」「買壓」，法人動向用「買超」「賣超」');
+    for (const { who, side } of sides) {
+      const opposite = side === '買超' ? '賣超' : '買超';
+      const own = c.replaceAll('買賣超', ''); // 「法人買賣超」不指方向
+      const m = new RegExp(`${who}[^、]{0,8}?${opposite}`).exec(own);
+      if (m && !HYPOTHETICAL.test(own.slice(0, m.index + m[0].length - opposite.length))) {
+        problems.push(`${who}是${side}，不可寫成${opposite}`);
+      }
+    }
+    for (const m of c.matchAll(/升值|貶值/g)) {
+      // 「美元兌台幣升值」的主詞是美元匯價，不算以台幣為主詞
+      if (!c.slice(0, m.index).replace(/兌\s*新?台幣/g, '').includes('台幣')) {
+        problems.push(`「${c.trim()}」沒有講清楚是台幣${m[0]}，同一句要以台幣為主詞`);
+      }
+    }
+    if (twd) {
+      const opposite = twd === '升值' ? '貶' : '升';
+      const own = c.replace(/兌\s*新?台幣/g, '');
+      const m = new RegExp(`台幣[^、]{0,6}?${opposite}`).exec(own);
+      if (m && !HYPOTHETICAL.test(own.slice(0, m.index + m[0].length - 1))) problems.push(`數據是台幣${twd}，方向寫反了`);
+    }
+    if (!facts.includes('連續') && /(持續|連續)(買超|賣超|流入|流出|匯入|匯出)/.test(c) && !/是否|能否|若|如果|觀察/.test(c)) {
+      problems.push('只有單日資料，不可寫成持續或連續的趨勢');
+    }
+  }
+  return problems;
+}
+
+/** 可機器檢查的問題；空陣列 = 通過。這裡只擋得住固定樣式，其他語意是否誇大無法判斷。 */
 export function checkCommentary(text: string, facts: string): string[] {
   const problems: string[] = [];
   const t = text.trim();
@@ -47,8 +116,12 @@ export function checkCommentary(text: string, facts: string): string[] {
   const allowed = new Set(numbers(facts));
   const unknown = numbers(t.replace(/^\s*\d[.、)）]\s*/gm, '')).filter(n => !allowed.has(n));
   if (unknown.length > 0) problems.push(`出現數據裡沒有的數字：${[...new Set(unknown)].join('、')}`);
-  if (CJK_AMOUNT.test(t)) problems.push('數字要用阿拉伯數字');
+  const cjk = CJK_AMOUNT.exec(t);
+  if (cjk) problems.push(`數字要用阿拉伯數字（「${cjk[0]}」）`);
   const advice = ADVICE.exec(t);
   if (advice) problems.push(`出現買賣建議用語「${advice[0]}」`);
-  return problems;
+  const beyond = [...new Set(t.match(BEYOND) ?? [])].filter(w => !facts.includes(w));
+  if (beyond.length > 0) problems.push(`提到數據裡沒有的指標或價位：${beyond.join('、')}`);
+  problems.push(...checkDirections(t, facts));
+  return [...new Set(problems)];
 }
