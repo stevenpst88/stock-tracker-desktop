@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { evaluateRisk, sectorExposure, sectorFromCode, sectorFromText } from '../shared/risk.ts';
 import type { DailyClose, RiskInputs, RiskItemKey } from '../shared/risk.ts';
-import { checkCommentary } from '../server/services/riskCommentary.ts';
+import { buildFacts, checkCommentary } from '../server/services/riskCommentary.ts';
 import { RiskService, parseInstitutional } from '../server/services/risk.ts';
 import type { IMarketDataProvider } from '../server/providers/IPriceProvider.ts';
 
@@ -106,6 +106,26 @@ await test('AI 解讀核對：杜撰數字與買賣建議會被擋', () => {
   assert.match(checkCommentary('美債殖利率來到 5.3%，短線壓力偏大，請持續觀察盤勢變化。', facts)[0], /5\.3/);
   assert.match(checkCommentary('美債殖利率來到五點三%，短線壓力偏大，請持續觀察盤勢變化。', facts)[0], /阿拉伯/);
   assert.match(checkCommentary('殖利率 5.08% 偏高，電子族群壓力大，宜先減碼觀望。', facts)[0], /買賣建議/);
+});
+
+await test('AI 解讀核對：方向寫反、主詞不清、數據外的指標會被擋', () => {
+  const facts = buildFacts(evaluateRisk({ ...empty, usdTwd: series(33.19, 32.917), institutional: [{ date: '2026-12-03', foreign: 343.8, trust: 92.3, dealer: 72.3 }] }, 'now'));
+  assert.match(facts, /外資現貨當日是買超/);
+  assert.match(facts, /近幾日是台幣升值/);
+  const bad = (text: string, reason: RegExp) => assert.match(checkCommentary(text, facts).join('；'), reason, text);
+  bad('開盤後應觀察外資賣壓是否因美債殖利率高檔而轉弱，以及台幣匯率變化。', /賣壓/);
+  bad('今天需要留意外資大幅賣超，對權值股的影響值得追蹤。', /外資是買超/);
+  bad('三大法人同步賣超，市場氣氛偏弱，需要留意後續變化。', /法人是買超/);
+  bad('美元兌台幣收在 32.917，近 5 日升值 0.82%，需留意匯率波動。', /主詞/);
+  bad('美元兌台幣升值，需留意匯率波動對出口股的影響。', /主詞/);
+  bad('開盤後可以觀察外資賣超是否收斂，以及台幣走勢。', /外資是買超/);
+  bad('尾盤外資轉為賣超，需要留意權值股的後續變化。', /外資是買超/);
+  bad('台幣走貶，需留意匯率波動對出口股的影響與後續變化。', /方向寫反/);
+  bad('法人買超力道能否延續，將決定指數能否突破前波高點，並留意支撐位。', /突破.*前波.*高點.*支撐位/);
+  bad('外資買超 343.8 億，顯示資金持續流入台股市場。', /持續或連續/);
+  assert.deepEqual(checkCommentary(
+    '外資買超 343.8 億，投信買超 92.3 億。台幣近期升值，匯價 32.917。\n開盤後可觀察外資是否轉為賣超、台幣是否轉為貶值，以及資金是否持續流入。', facts), []);
+  assert.deepEqual(checkCommentary('開盤後可觀察法人買賣超是否轉向，並追蹤外資買賣超方向與台幣走勢。', facts), []);
 });
 
 console.log(`\n${passed} passed`);
