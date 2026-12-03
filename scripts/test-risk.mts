@@ -128,4 +128,18 @@ await test('AI 解讀核對：方向寫反、主詞不清、數據外的指標�
   assert.deepEqual(checkCommentary('開盤後可觀察法人買賣超是否轉向，並追蹤外資買賣超方向與台幣走勢。', facts), []);
 });
 
+await test('AI 解讀核對：燈號等級寫高與安撫語氣會被擋', () => {
+  const facts = buildFacts(evaluateRisk({ ...empty, us10y: series(5.02, 5.08) }, 'now'));
+  assert.match(facts, /美債 10 年期（留意）/);
+  const bad = (text: string, reason: RegExp) => assert.match(checkCommentary(text, facts).join('；'), reason, text);
+  bad('美債殖利率已高於門檻，此項指標亮起警示燈號，需要持續追蹤。', /不可寫「警示」/);
+  bad('美債殖利率目前是紅燈，水位處於高檔，需要持續追蹤。', /不可寫「紅燈」/);
+  bad('其他指標未達門檻，無需過度擔憂短期波動帶來的風險。', /安撫/);
+  bad('籌碼面有支撐，整體市場情緒尚屬穩定，美債殖利率仍在高檔。', /安撫/);
+  bad('目前風險可控，投資人可以放心觀察美債殖利率變化。', /安撫/);
+  assert.deepEqual(checkCommentary('美債殖利率 5.08% 亮黃燈，狀態為留意；其他指標未達警示門檻，不代表沒有風險。', facts), []);
+  const red = buildFacts(evaluateRisk({ ...empty, vix: series(15, 31) }, 'now'));
+  assert.deepEqual(checkCommentary('VIX 恐慌指數 31.0，目前為警示狀態，需要留意市場波動放大。', red), []);
+});
+
 console.log(`\n${passed} passed`);
