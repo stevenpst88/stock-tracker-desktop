@@ -388,6 +388,26 @@ export async function runWebApiSuite(label: string, mods: SuiteModules): Promise
       assert.equal((await call('/api/market/board', { noCookie: true })).status, 401);
     });
 
+    await test('Jarvis 解讀：未設金鑰 404、錯金鑰 401、寫入後可讀、金鑰不能做別的事', async () => {
+      const body = { text: '這是一段測試用的市場風險解讀內容，長度超過二十個字。', model: 'test', dataAsOf: '2026-12-02' };
+      const post = (token?: string, b: unknown = body) => call('/api/risk/commentary', {
+        method: 'POST', body: b, noCookie: true, headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      assert.equal((await post('x'.repeat(40))).status, 404);
+      const token = 'j'.repeat(40);
+      env.jarvisIngestToken = token;
+      assert.equal((await post()).status, 401);
+      assert.equal((await post('x'.repeat(40))).status, 401);
+      assert.equal((await post(token, { ...body, text: '短' })).status, 400);
+      assert.equal((await call('/api/risk/commentary')).data, null);
+      assert.equal((await post(token)).status, 200);
+      assert.equal((await call('/api/risk/commentary')).data.text, body.text);
+      assert.equal((await call('/api/risk/commentary', { noCookie: true })).status, 401);
+      assert.equal((await call('/api/stocks', { noCookie: true, headers: { Authorization: `Bearer ${token}` } })).status, 401);
+      assert.equal((await call('/api/settings/risk_commentary', { method: 'PUT', body: { value: 'x' } })).status, 403);
+      delete env.jarvisIngestToken;
+    });
+
     await test('rules check', async () => {
       const r = await call('/api/rules/check');
       assert.equal(r.status, 200);

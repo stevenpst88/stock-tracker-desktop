@@ -20,6 +20,8 @@ import { getSetting, setSetting } from '../../server/services/settings.ts';
 import { invalidatePriceCache } from '../../server/services/prices.ts';
 import type { PriceService } from '../../server/services/prices.ts';
 import type { MarketService } from '../../server/services/market.ts';
+import { readCommentary } from '../../server/services/riskCommentary.ts';
+import type { RiskService } from '../../server/services/risk.ts';
 import { MARKET_KEYS, MARKET_RANGES } from '../../shared/market.ts';
 import type { MarketKey, MarketRange } from '../../shared/market.ts';
 import type { RulesCheckResponse } from '../../shared/rules';
@@ -28,7 +30,7 @@ import type { AddStockInput, AddTransactionInput, TxnFilter, CalcFeesInput, Divi
 
 // 業務邏輯在 server/services（與傳輸無關、async Db），這裡只負責 IPC 轉接與桌面專屬的對話框／路徑。
 // 雷達與 AI（第二版）仍直接用同步的 getDb()。
-export function registerHandlers(priceService: PriceService, marketService: MarketService): void {
+export function registerHandlers(priceService: PriceService, marketService: MarketService, riskService: RiskService): void {
   const db = getAppDb();
 
   // --- Stocks ---
@@ -96,6 +98,11 @@ export function registerHandlers(priceService: PriceService, marketService: Mark
     const out = await applyFeeRecalc(db);
     return { ...out, backupPath };
   });
+
+  // --- 市場風險燈號 ---
+  ipcMain.handle(IPC.RISK_BOARD, () => riskService.getBoard());
+  ipcMain.handle(IPC.RISK_SECTORS, () => riskService.getSectors(db));
+  ipcMain.handle(IPC.RISK_COMMENTARY, () => readCommentary(db));
 
   // --- 行情（匯率、原油、指數） ---
   ipcMain.handle(IPC.MARKET_BOARD, () => marketService.getBoard());

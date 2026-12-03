@@ -48,6 +48,7 @@ const handler = createApiHandler({
   getContext,
   env: () => ({
     sessionSecret: process.env.SESSION_SECRET,
+    jarvisIngestToken: process.env.JARVIS_INGEST_TOKEN,
     passwordHash: process.env.AUTH_PASSWORD_HASH,
     googleClientId: process.env.GOOGLE_CLIENT_ID,
     googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,

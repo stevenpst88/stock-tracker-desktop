@@ -3,6 +3,7 @@ import type { Db } from '../db/types.ts';
 import { initSchema } from '../db/migrate.ts';
 import { PriceService } from '../services/prices.ts';
 import type { IMarketDataProvider, IPriceProvider } from '../providers/IPriceProvider.ts';
+import { RiskService } from '../services/risk.ts';
 import { MarketService } from '../services/market.ts';
 import { ensureWebTables } from './webTables.ts';
 import type { ApiContext } from './router.ts';
@@ -21,7 +22,7 @@ export function lazyContext(createDb: () => Db, createProvider: () => IPriceProv
         throw e;
       }
       const provider = createProvider();
-      return { db, priceService: new PriceService(db, provider), marketService: new MarketService(provider) };
+      return { db, priceService: new PriceService(db, provider), marketService: new MarketService(provider), riskService: new RiskService(provider) };
     })().catch(e => {
       pending = null;
       throw e;
