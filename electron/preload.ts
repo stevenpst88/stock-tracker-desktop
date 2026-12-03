@@ -7,6 +7,7 @@ import type {
 import type { RulesCheckResponse } from '../shared/rules';
 import type { PerformanceResult } from '../shared/performance';
 import type { MarketBar, MarketBoard, MarketKey, MarketRange } from '../shared/market';
+import type { RiskBoard, RiskCommentary, SectorMap } from '../shared/risk';
 import type { FeeRecalcPreview, FeeRecalcResult } from '../server/services/fees.ts';
 import type { ReconcilePlan } from '../server/services/reconcile.ts';
 import type { BrokerCsv } from '../shared/brokerCsv';
@@ -81,6 +82,11 @@ const api = {
   fees: {
     previewRecalc: (): Promise<FeeRecalcPreview> => ipcRenderer.invoke(IPC.FEES_RECALC_PREVIEW),
     applyRecalc: (): Promise<FeeRecalcResult> => ipcRenderer.invoke(IPC.FEES_RECALC_APPLY),
+  },
+  risk: {
+    board: (): Promise<RiskBoard> => ipcRenderer.invoke(IPC.RISK_BOARD),
+    sectors: (): Promise<SectorMap> => ipcRenderer.invoke(IPC.RISK_SECTORS),
+    commentary: (): Promise<RiskCommentary | null> => ipcRenderer.invoke(IPC.RISK_COMMENTARY),
   },
   market: {
     board: (): Promise<MarketBoard> => ipcRenderer.invoke(IPC.MARKET_BOARD),

@@ -7,6 +7,7 @@ import type {
 import type { RulesCheckResponse } from '../../shared/rules';
 import type { PerformanceResult } from '../../shared/performance';
 import type { MarketBar, MarketBoard, MarketKey, MarketRange } from '../../shared/market';
+import type { RiskBoard, RiskCommentary, SectorMap } from '../../shared/risk';
 import type { FeeRecalcPreview, FeeRecalcResult } from '../../server/services/fees.ts';
 import type { ReconcilePlan } from '../../server/services/reconcile.ts';
 import type { BrokerCsv } from '../../shared/brokerCsv';
@@ -205,6 +206,11 @@ export const httpClient: ElectronAPI = {
   fees: {
     previewRecalc: () => request<FeeRecalcPreview>('GET', 'fees/recalc'),
     applyRecalc: () => request<FeeRecalcResult>('POST', 'fees/recalc', {}),
+  },
+  risk: {
+    board: () => request<RiskBoard>('GET', 'risk/board'),
+    sectors: () => request<SectorMap>('GET', 'risk/sectors'),
+    commentary: () => request<RiskCommentary | null>('GET', 'risk/commentary'),
   },
   market: {
     board: () => request<MarketBoard>('GET', 'market/board'),

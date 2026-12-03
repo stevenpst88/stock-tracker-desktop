@@ -51,6 +51,9 @@ export const IPC = {
 
   MARKET_BOARD:         'market:board',
   MARKET_HISTORY:       'market:history',
+  RISK_BOARD:           'risk:board',
+  RISK_SECTORS:         'risk:sectors',
+  RISK_COMMENTARY:      'risk:commentary',
 
   FEES_RECALC_PREVIEW:  'fees:recalc-preview',
   FEES_RECALC_APPLY:    'fees:recalc-apply',

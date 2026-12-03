@@ -64,7 +64,7 @@ const api = mods.createApiHandler({
     () => new mods.TwQuoteProvider(),
   ),
   env: () => ({
-    sessionSecret: process.env.SESSION_SECRET,
+    sessionSecret: process.env.SESSION_SECRET, jarvisIngestToken: process.env.JARVIS_INGEST_TOKEN,
     passwordHash: process.env.AUTH_PASSWORD_HASH,
     googleClientId: process.env.GOOGLE_CLIENT_ID,
     googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,

@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Db } from '../db/types.ts';
 import type { PriceService } from '../services/prices.ts';
 import type { MarketService } from '../services/market.ts';
+import type { RiskService } from '../services/risk.ts';
 import { invalidatePriceCache } from '../services/prices.ts';
 import { listStocks, addStock, deleteStock, updateStockMeta } from '../services/stocks.ts';
 import {
@@ -34,15 +35,20 @@ import {
 } from './webTables.ts';
 import type { LoginLimits } from './webTables.ts';
 import * as v from './validate.ts';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { readCommentary, saveCommentary } from '../services/riskCommentary.ts';
 import { HttpError } from './validate.ts';
 
 export interface ApiContext {
   db: Db;
   priceService: PriceService;
   marketService: MarketService;
+  riskService: RiskService;
 }
 
 export interface AuthEnv {
+  /** JARVIS_INGEST_TOKEN：設了（≥32 字元）才開放 Jarvis 寫入 AI 解讀；只能寫這一項 */
+  jarvisIngestToken?: string;
   /** SESSION_SECRET（必填，≥32 字元） */
   sessionSecret?: string;
   /** AUTH_PASSWORD_HASH：設了才開放密碼登入 */
@@ -255,6 +261,15 @@ function buildRoutes(opts: ApiOptions): Route[] {
       const range = v.marketRange(req.query.get('range'));
       return ok(await (await req.ctx()).marketService.getHistory(key, range));
     }),
+
+    // --- 市場風險燈號 ---
+    r('GET', 'risk/board', async req => ok(await (await req.ctx()).riskService.getBoard())),
+    r('GET', 'risk/sectors', async req => {
+      const c = await req.ctx();
+      return ok(await c.riskService.getSectors(c.db));
+    }),
+
+    r('GET', 'risk/commentary', async req => json(await readCommentary((await req.ctx()).db))),
 
     // --- Settings ---
     r('GET', 'settings/:key', async (req, p) => json(await getSetting((await req.ctx()).db, v.settingKey(p.key)))),
@@ -485,6 +500,25 @@ export function createApiHandler(opts: ApiOptions) {
     return { kind: 'json', status: 200, data: { ok: true }, headers: { 'Set-Cookie': sessionCookie(token, opts.secureCookies) } };
   }
 
+  async function ingestCommentary(req: IncomingMessage): Promise<Reply> {
+    const expected = opts.env().jarvisIngestToken;
+    if (!expected || expected.length < 32) return errorReply(404, 'Not Found');
+    const given = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '';
+    const digest = (s: string) => createHash('sha256').update(s).digest();
+    if (!timingSafeEqual(digest(given), digest(expected))) return errorReply(401, '金鑰錯誤');
+    let body: unknown;
+    try {
+      body = JSON.parse(await readBody(req, 16 * 1024));
+    } catch (e) {
+      if (e instanceof HttpError) throw e;
+      throw v.bad('JSON 格式錯誤');
+    }
+    const input = v.riskCommentary(body);
+    const { db } = await opts.getContext();
+    await saveCommentary(db, { ...input, generatedAt: new Date(now()).toISOString() });
+    return json({ ok: true });
+  }
+
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
       const url = new URL(req.url ?? '/', 'http://localhost');
@@ -519,6 +553,9 @@ export function createApiHandler(opts: ApiOptions) {
         if (p === 'auth/google/start') return send(res, googleStart(req));
         return send(res, await googleCallback(req, url.searchParams));
       }
+
+      // Jarvis 寫入 AI 解讀：用專用金鑰，不用 session；金鑰只能做這一件事
+      if (p === 'risk/commentary' && method === 'POST') return send(res, await ingestCommentary(req));
 
       // 其餘所有 API：伺服器端驗證 session
       const cfg = authConfig();

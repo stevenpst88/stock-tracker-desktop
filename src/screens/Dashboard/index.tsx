@@ -3,6 +3,7 @@ import CurrencyDisplay, { formatTWD } from '../../components/CurrencyDisplay';
 import { Link } from 'react-router-dom';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import MarketStrip from '../../components/MarketStrip';
+import MarketRisk from '../../components/MarketRisk';
 
 const COLORS = ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6','#06b6d4','#f97316','#ec4899'];
 
@@ -49,7 +50,7 @@ export default function Dashboard() {
       </div>
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
         <SummaryCard label="投入成本" value={data.totalCost} suffix=" TWD" />
         <SummaryCard label="總市值" value={data.totalValue} suffix=" TWD" />
         <SummaryCard
@@ -62,6 +63,9 @@ export default function Dashboard() {
         <SummaryCard label="已實現損益" value={data.totalRealizedPnl} showSign colorize />
         <SummaryCard label="今日漲跌" value={data.dayChange} showSign colorize />
       </div>
+
+      <MarketRisk holdings={data.holdings} />
+      <MarketStrip />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Mini Holdings */}
@@ -157,7 +161,7 @@ export default function Dashboard() {
 }
 
 function PageShell({ children }: { children: React.ReactNode }) {
-  return <div className="p-4 desk:p-6"><MarketStrip />{children}</div>;
+  return <div className="p-4 desk:p-6">{children}</div>;
 }
 
 function SummaryCard({ label, value, suffix = '', showSign = false, colorize = false }: {
