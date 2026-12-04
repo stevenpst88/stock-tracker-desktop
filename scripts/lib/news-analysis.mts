@@ -33,6 +33,8 @@ const FELL = /下跌|重挫|大跌|走跌|下挫|收黑|賣壓/;
 const ROSE = /上漲|大漲|走高|收紅|反彈/;
 
 const CONDITION = /若|假如|假設|情境/;
+// 「技術布局」是公司動向；前面帶這些字才是在叫人買
+const PUSH_TO_BUY = /(可以?|宜|應|趁機?|逢低|分批|提早|適合)[^，。；]{0,4}布局/;
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 const publishedAt = (h: Headline) => new Date(Date.parse(h.publishedAt) + 8 * 3600_000).toISOString().slice(5, 16).replace('T', ' ');
@@ -68,7 +70,7 @@ export function buildAnalysisPrompt(facts: string, sources: Source[]): string {
 - 費城半導體、那斯達克的漲跌一律以「市場指標」為準；新聞裡的指數漲跌可能是前一個交易日，不要引用。
 - 記者、機構或分析師的看法要寫明是誰的看法，不可當成事實。有前提的預估一定要保留前提（例如「若獲利下修 10%」）；同一則同時有基本預估和保守情境時，兩個都寫。
 - 數字用阿拉伯數字，必須和指標或所引用的那則新聞一致，不可四捨五入或換算。
-- 不得給買賣建議，不寫「加碼」「減碼」「進場」「出場」「停利」；「布局」只能用在附編號的句子裡轉述公司動向；不做安撫或樂觀判斷。
+- 不得給買賣建議，不寫「加碼」「減碼」「進場」「出場」「停利」；「布局」只能用來轉述公司動向；不做安撫或樂觀判斷。
 - 只寫分析內容，不要把這些規則或修正說明寫進去。純文字，不用 Markdown。
 
 市場指標：
@@ -119,8 +121,7 @@ export function checkAnalysis(text: string, facts: string, sources: Source[]): s
         if ((sign === '+' ? FELL : ROSE).test(clause)) problems.push(`指標是${index.name}${sign === '+' ? '上漲' : '下跌'}，方向寫反了：「${clause.slice(0, 30)}」`);
       }
     }
-    // 引用新聞時「布局」多半在轉述公司動向；自己的句子裡出現就是在叫人買
-    const advice = ADVICE.exec(clean) ?? (refs.length === 0 ? /布局/.exec(clean) : null);
+    const advice = ADVICE.exec(clean) ?? (refs.length === 0 ? PUSH_TO_BUY.exec(clean) : null);
     if (advice) problems.push(`出現買賣建議用語「${advice[0]}」：「${clean.slice(0, 30)}…」`);
     // 沒引用新聞的句子講的是指標，方向不可寫反
     if (refs.length === 0) problems.push(...checkDirections(clean, facts).filter(p => /不可寫成|方向寫反/.test(p)));
