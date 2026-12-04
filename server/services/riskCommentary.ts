@@ -58,16 +58,16 @@ export function buildPrompt(facts: string): string {
 ${facts}`;
 }
 
-const numbers = (s: string) => (s.replace(/(\d),(?=\d{3})/g, '$1').match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
-const ADVICE = /建議[^。，]{0,6}(買|賣|布局|持有)|加碼|減碼|進場|出場|停利/;
+export const numbers = (s: string) => (s.replace(/(\d),(?=\d{3})/g, '$1').match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+export const ADVICE = /建議[^。，]{0,6}(買|賣|布局|持有)|加碼|減碼|進場|出場|停利/;
 
 // 中文數字寫成的量值會繞過比對，直接退回
-const CJK_AMOUNT = /百分之|[零〇一二兩三四五六七八九十百千]+(點[零〇一二三四五六七八九]+|\s*[%％億]|個?基點)/;
+export const CJK_AMOUNT = /百分之|[零〇一二兩三四五六七八九十百千]+(點[零〇一二三四五六七八九]+|\s*[%％億]|個?基點)/;
 
 // 沒有紅燈時提到「警示」「紅燈」就是把等級寫高了；「未達警示門檻」這類否定句不算
 const RED_WORD = /(?<!(?:未|沒有|並無|尚無)[^，。；]{0,6})(警示|紅燈)/;
 // 門檻沒到不代表安全，不讓模型替讀者下「可以放心」的結論
-const REASSURE = /(無需|不必|無須|毋須|不用|不需)[^，。；]{0,4}擔|放心|樂觀|風險(可控|不大|有限|很低|較低|偏低)|無虞|不足為(慮|懼)|整體[^，。；]{0,10}(穩定|穩健|安全)/;
+export const REASSURE = /(無需|不必|無須|毋須|不用|不需)[^，。；]{0,4}擔|放心|樂觀|風險(可控|不大|有限|很低|較低|偏低)|無虞|不足為(慮|懼)|整體[^，。；]{0,10}(穩定|穩健|安全)/;
 
 // 數據裡沒有的指標或價位；facts 本身出現過的詞不算
 const BEYOND = /前波|高點|低點|支撐(位|點|區|關卡)|壓力(位|區|關卡)|突破|跌破|站上|均線|季線|月線|年線|量能|成交量|價位|點位|K ?線|加權|融資|期貨|營收|財報/g;
@@ -76,7 +76,7 @@ const HYPOTHETICAL = /是否|能否|若|如果|會不會|可能/;
 const CLAUSE_BREAK = /[。，；！？\n]/;
 
 /** 方向寫反、主詞不清、把單日當趨勢 */
-function checkDirections(t: string, facts: string): string[] {
+export function checkDirections(t: string, facts: string): string[] {
   const problems: string[] = [];
   const clauses = t.split(CLAUSE_BREAK);
   const sides = ['外資', '投信', '自營商'].flatMap(who => {
