@@ -7,14 +7,57 @@ import {
   XAxis, YAxis, CartesianGrid, Area, Line,
   ComposedChart, Bar, BarChart,
 } from 'recharts';
-import type { YearlyPnl } from '../../../shared/types';
+import type { YearlyPnl, Transaction } from '../../../shared/types';
 import { api } from '../../api';
 import { useUpDown } from '../../theme/UpDownColors';
 import PerformanceSection from './PerformanceSection';
+import {
+  buildMarks, loadMarkerPrefs, saveMarkerPrefs, type ChartMark, type MarkerKey,
+} from './chartMarkers';
 
 const COLORS_ALL = ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6','#06b6d4','#f97316','#ec4899'];
 const COLORS_ETF  = ['#10b981','#06b6d4','#34d399','#0d9488','#22d3ee','#6ee7b7','#67e8f9','#a7f3d0'];
 const COLORS_STOCK= ['#3b82f6','#8b5cf6','#f59e0b','#ef4444','#f97316','#ec4899','#60a5fa','#c084fc'];
+
+const MARKER_DEFS: { key: MarkerKey; label: string; cssVar: string }[] = [
+  { key: 'B', label: '買進', cssVar: '--mk-b' },
+  { key: 'S', label: '賣出', cssVar: '--mk-s' },
+  { key: 'H', label: '高點', cssVar: '--mk-h' },
+];
+
+/** 曲線上的 B/S/H 徽章。買賣同日左右並排；高點若與買賣同點則疊在上方 */
+function MarkerDot(props: {
+  cx?: number; cy?: number; payload?: { mark: ChartMark | null };
+  on: Record<MarkerKey, boolean>;
+}) {
+  const { cx, cy, payload, on } = props;
+  const m = payload?.mark;
+  if (!m || cx == null || cy == null || !Number.isFinite(cx) || !Number.isFinite(cy)) return <g />;
+  const showB = on.B && m.buy;
+  const showS = on.S && m.sell;
+  const showH = on.H && m.high;
+  if (!showB && !showS && !showH) return <g />;
+  const R = 8;
+  const row1 = cy - 16;
+  const badges: { k: MarkerKey; x: number; y: number }[] = [];
+  if (showB && showS) {
+    badges.push({ k: 'B', x: cx - (R + 1), y: row1 }, { k: 'S', x: cx + (R + 1), y: row1 });
+  } else if (showB) badges.push({ k: 'B', x: cx, y: row1 });
+  else if (showS) badges.push({ k: 'S', x: cx, y: row1 });
+  if (showH) badges.push({ k: 'H', x: cx, y: showB || showS ? row1 - (2 * R + 3) : row1 });
+  return (
+    <g pointerEvents="none">
+      <line x1={cx} y1={row1 + R} x2={cx} y2={cy} stroke="var(--fg-3)" strokeWidth={1} />
+      <circle cx={cx} cy={cy} r={3} fill="var(--fg)" stroke="var(--glass-strong)" strokeWidth={1.5} />
+      {badges.map(b => (
+        <g key={b.k}>
+          <circle cx={b.x} cy={b.y} r={R} fill={`var(--mk-${b.k.toLowerCase()})`} stroke="var(--glass-strong)" strokeWidth={1.5} />
+          <text x={b.x} y={b.y} textAnchor="middle" dominantBaseline="central" fontSize={10} fontWeight={700} fill="#fff">{b.k}</text>
+        </g>
+      ))}
+    </g>
+  );
+}
 
 interface HistoryPoint { date: string; value: number; cost: number; dailyChange: number; }
 
@@ -26,9 +69,26 @@ export default function Analysis() {
   const [historyDays, setHistoryDays] = useState(90);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [pieTab, setPieTab] = useState<'all' | 'etf' | 'stock'>('all');
+  const [txns, setTxns] = useState<Pick<Transaction, 'date' | 'type'>[]>([]);
+  const [markerOn, setMarkerOn] = useState(() => loadMarkerPrefs());
+
+  const toggleMarker = (k: MarkerKey) => setMarkerOn(prev => {
+    const next = { ...prev, [k]: !prev[k] };
+    saveMarkerPrefs(next);
+    return next;
+  });
 
   useEffect(() => {
     api.portfolio.yearlyPnl().then(setYearlyPnl);
+  }, []);
+
+  // 只用來標 B/S：抓不到就不顯示標記，不影響走勢圖本身
+  useEffect(() => {
+    let alive = true;
+    api.transactions.list()
+      .then((r: Transaction[]) => { if (alive) setTxns(r); })
+      .catch(() => { /* 沒有交易資料 → 沒有 B/S 標記 */ });
+    return () => { alive = false; };
   }, []);
 
   useEffect(() => {
@@ -71,6 +131,10 @@ export default function Analysis() {
 
   // 日損益趨勢資料（加上單日漲跌幅%；用前一日 value 為分母）
   // 注：dailyChange 已在後端剝離當日買賣金額，純市場 P&L
+  const marks = buildMarks(
+    history.map(h => ({ fullDate: h.date, value: h.value })),
+    txns,
+  );
   const historyChartData = history.map((h, i) => {
     const prevValue = i > 0 ? history[i - 1].value : h.value;
     const dailyChangePct = prevValue > 0 ? (h.dailyChange / prevValue) * 100 : 0;
@@ -81,6 +145,7 @@ export default function Analysis() {
       cost: h.cost,
       dailyChange: h.dailyChange,
       dailyChangePct,
+      mark: marks[i],
     };
   });
 
@@ -173,13 +238,43 @@ export default function Analysis() {
           </div>
         </div>
 
+        {/* 標記開關：B 買進／S 賣出／H 高點，各自獨立 */}
+        <div className="flex items-center gap-2 mb-2 flex-wrap" role="group" aria-label="圖上標記">
+          <span className="text-xs text-fg-3">標記</span>
+          {MARKER_DEFS.map(m => (
+            <button
+              key={m.key}
+              type="button"
+              aria-pressed={markerOn[m.key]}
+              onClick={() => toggleMarker(m.key)}
+              title={`${markerOn[m.key] ? '隱藏' : '顯示'}${m.label}標記`}
+              className={clsx(
+                'inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-xs border transition-colors',
+                markerOn[m.key]
+                  ? 'bg-glass-active text-fg border-edge shadow-sm'
+                  : 'bg-field text-fg-3 border-line hover:text-fg-2',
+              )}
+            >
+              <span
+                className="inline-flex items-center justify-center w-[18px] h-[18px] rounded-full text-[10px] font-bold leading-none"
+                style={markerOn[m.key]
+                  ? { background: `var(${m.cssVar})`, color: '#fff' }
+                  : { border: '1px dashed var(--fg-3)', color: 'var(--fg-3)' }}
+              >
+                {m.key}
+              </span>
+              {m.label}
+            </button>
+          ))}
+        </div>
+
         {historyLoading ? (
           <div className="h-64 flex items-center justify-center text-fg-3 text-sm">載入中...</div>
         ) : historyChartData.length === 0 ? (
           <EmptyState />
         ) : (
           <ResponsiveContainer width="100%" height={280}>
-            <ComposedChart data={historyChartData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+            <ComposedChart data={historyChartData} margin={{ top: 34, right: 8, left: 0, bottom: 0 }}>
               <defs>
                 <linearGradient id="valueGrad" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor={isPositive ? '#10b981' : '#ef4444'} stopOpacity={0.3} />
@@ -222,7 +317,12 @@ export default function Analysis() {
                   const pt = historyChartData.find(d => d.date === label);
                   if (!pt) return `日期：${label}`;
                   const pnl = pt.value - pt.cost;
-                  return `${pt.fullDate}　累積損益 ${pnl >= 0 ? '+' : ''}${formatTWD(pnl)}`;
+                  const tags = [
+                    markerOn.B && pt.mark?.buy ? `B 買進${pt.mark.buyCount > 1 ? '×' + pt.mark.buyCount : ''}` : '',
+                    markerOn.S && pt.mark?.sell ? `S 賣出${pt.mark.sellCount > 1 ? '×' + pt.mark.sellCount : ''}` : '',
+                    markerOn.H && pt.mark?.high ? 'H 高點' : '',
+                  ].filter(Boolean).join('　');
+                  return `${pt.fullDate}　累積損益 ${pnl >= 0 ? '+' : ''}${formatTWD(pnl)}${tags ? '　' + tags : ''}`;
                 }}
               />
               <Legend formatter={v => <span style={{ color: 'var(--fg-2)', fontSize: 11 }}>{v}</span>} />
@@ -249,6 +349,18 @@ export default function Analysis() {
                 fill="url(#valueGrad)"
                 dot={false}
                 activeDot={{ r: 4 }}
+              />
+              {/* B/S/H 標記：不畫線，只用自訂 dot 在市值曲線上標 */}
+              <Line
+                yAxisId="value"
+                type="monotone"
+                dataKey="value"
+                stroke="none"
+                legendType="none"
+                tooltipType="none"
+                activeDot={false}
+                isAnimationActive={false}
+                dot={props => <MarkerDot key={props.index} {...props} on={markerOn} />}
               />
               {/* 每日漲跌柱狀（漲綠跌紅） */}
               <Bar
