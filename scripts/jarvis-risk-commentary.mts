@@ -1,20 +1,22 @@
-// Jarvis 用：抓市場風險數據 → 本機 Ollama 解讀 → 核對 → 回傳網頁版 → 公告與新聞存進 Obsidian，\n// 並產生「新聞＋指標」綜合分析寫進當日筆記（只留在本機，不回傳網頁版）。
+// Jarvis 用：抓市場風險數據 → 本機 Ollama 解讀 → 核對 → 有存檔目錄時再產生「市場＋新聞綜合分析」。
+// 指標解讀一定回傳網頁版；綜合分析通過核對才附在同一筆，失敗就只回傳指標解讀。公告與新聞仍寫進 Obsidian。
 //   node --experimental-strip-types --no-warnings scripts/jarvis-risk-commentary.mts [--dry-run]
 // 設定（環境變數，或 ~/.stock-tracker-jarvis.env）：STOCK_TRACKER_URL、JARVIS_INGEST_TOKEN；
 // 選用 OLLAMA_URL、RISK_MODEL、RISK_ARCHIVE_DIR（預設 ~/Obsidian/Jarvis/04-Knowledge/市場風險；
-// --dry-run 只有明確設了它才存檔）。回傳網頁版的解讀只用市場數據；不含持股。
+// --dry-run 只有明確設了它才存檔）。回傳的指標解讀只用市場數據，不含持股，也不因綜合分析改寫。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { TwQuoteProvider } from '../server/providers/twQuoteProvider.ts';
 import { RiskService } from '../server/services/risk.ts';
 import { buildFacts, buildPrompt, checkCommentary } from '../server/services/riskCommentary.ts';
+import { attachMarketAnalysis } from '../shared/risk.ts';
+import type { RiskBoard } from '../shared/risk.ts';
 import { fetchNews } from './lib/news.mts';
 import type { Headline } from './lib/news.mts';
 import { buildAnalysisPrompt, buildSelectPrompt, checkAnalysis, parseSelection, toAnalysis, usableHeadlines } from './lib/news-analysis.mts';
 import type { Analysis } from './lib/news-analysis.mts';
 import { toRun, writeArchive } from './lib/news-archive.mts';
-import type { RiskBoard } from '../shared/risk.ts';
 
 const envFile = path.join(os.homedir(), '.stock-tracker-jarvis.env');
 if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
@@ -76,15 +78,16 @@ async function analyse(board: RiskBoard, headlines: Headline[]): Promise<Analysi
   return toAnalysis(text, sources, board, usable);
 }
 
-async function post(text: string, dataAsOf: string): Promise<void> {
+async function post(text: string, dataAsOf: string, analysis: Analysis | null): Promise<void> {
+  const payload = attachMarketAnalysis({ text, model, dataAsOf }, analysis);
   const res = await fetch(`${target}/api/risk/commentary`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'stock-tracker', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ text, model, dataAsOf }),
+    body: JSON.stringify(payload),
     signal: AbortSignal.timeout(30_000),
   });
   if (!res.ok) throw new Error(`回傳失敗 HTTP ${res.status}：${(await res.text()).slice(0, 200)}`);
-  console.log('[risk-commentary] 已回傳');
+  console.log(payload.analysis ? '[risk-commentary] 已回傳（含市場＋新聞綜合分析）' : '[risk-commentary] 已回傳');
 }
 
 const archiveDir = process.env.RISK_ARCHIVE_DIR || (dryRun ? null : defaultArchiveDir());
@@ -97,12 +100,12 @@ const [board, news] = await Promise.all([new RiskService(new TwQuoteProvider()).
 const dataAsOf = toRun(board, null, '').dataAsOf;
 const errors: string[] = [];
 
-// 解讀失敗也照樣存檔：公告與新聞過了今天就抓不回來
+// 解讀失敗也照樣存檔：公告與新聞過了今天就抓不回來。
+// 綜合分析先做完再回傳，這樣失敗時同一筆只帶指標解讀，不會在畫面上留下失敗說明。
 let text: string | null = null;
 try {
   text = await generate(board);
   console.log(text);
-  if (!dryRun) await post(text, dataAsOf);
 } catch (e) {
   errors.push((e as Error).message);
 }
@@ -115,6 +118,17 @@ if (archiveDir) {
   } catch (e) {
     errors.push(`綜合分析失敗：${(e as Error).message}`);
   }
+}
+
+if (text && !dryRun) {
+  try {
+    await post(text, dataAsOf, analysis);
+  } catch (e) {
+    errors.push((e as Error).message);
+  }
+}
+
+if (archiveDir) {
   try {
     // 試跑的解讀沒有回傳，不寫進存檔
     const file = writeArchive(archiveDir, toRun(board, dryRun ? null : text, new Date().toISOString(), analysis), news);

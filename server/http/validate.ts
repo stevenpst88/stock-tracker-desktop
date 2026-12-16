@@ -6,6 +6,8 @@ import type {
 import { STOCK_CATEGORIES } from '../../shared/types.ts';
 import { MARKET_KEYS, MARKET_RANGES } from '../../shared/market.ts';
 import type { MarketKey, MarketRange } from '../../shared/market.ts';
+import { attachMarketAnalysis } from '../../shared/risk.ts';
+import type { MarketAnalysis } from '../../shared/risk.ts';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -175,14 +177,14 @@ export function settingKey(k: string): string {
   return k;
 }
 
-/** Jarvis 回傳的解讀 */
-export function riskCommentary(body: unknown): { text: string; model: string; dataAsOf: string } {
+/** Jarvis 回傳的解讀。text 的長度與格式沿用原規則；analysis 不合格就省略，不連指標解讀一起退回。 */
+export function riskCommentary(body: unknown): { text: string; model: string; dataAsOf: string; analysis?: MarketAnalysis } {
   const b = obj(body);
   const text = typeof b.text === 'string' ? b.text.trim() : '';
   if (text.length < 20 || text.length > 2000) throw bad('text 長度必須是 20–2000 字');
   if (typeof b.model !== 'string' || !b.model || b.model.length > 80) throw bad('model 格式錯誤');
   if (typeof b.dataAsOf !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.dataAsOf)) throw bad('dataAsOf 格式錯誤');
-  return { text, model: b.model, dataAsOf: b.dataAsOf };
+  return attachMarketAnalysis({ text, model: b.model, dataAsOf: b.dataAsOf }, b.analysis);
 }
 
 export function writableSettingKey(k: string): string {

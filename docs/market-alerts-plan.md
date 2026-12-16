@@ -41,6 +41,6 @@ A 自動數值燈號 / B 事件行事曆 / C 質化（不亮燈）
 未做：事件倒數、月營收、期貨/融資、油價燈號、景氣燈號（第二階段）；質化筆記、推播、回測（第三階段）。
 
 ## Jarvis AI 解讀（方案 B，2026-12-03 選定）
-- 網頁版：POST /api/risk/commentary（Bearer JARVIS_INGEST_TOKEN，未設則 404，只能寫這一項）；GET 需登入。
+- 網頁版：POST /api/risk/commentary（Bearer JARVIS_INGEST_TOKEN，未設則 404，只能寫這一項）；GET 需登入。通過核對的「市場＋新聞綜合分析」附在同一筆的 analysis；沒通過或當天失敗就省略這個欄位，畫面只留指標解讀。
 - 產生器：scripts/jarvis-risk-commentary.mts（--dry-run 可試）；設定檔 ~/.stock-tracker-jarvis.env。
 - 待辦：設定金鑰（Vercel env＋本機設定檔）→ 合併部署 → 接排程（依 Jarvis 守則走 n8n，尚未接）。
