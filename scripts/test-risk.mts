@@ -2,9 +2,9 @@
 // 市場風險燈號的門檻、解說、法人解析與服務；不連網路。
 import assert from 'node:assert/strict';
 import { evaluateRisk, sectorExposure, sectorFromCode, sectorFromText } from '../shared/risk.ts';
-import type { DailyClose, RiskInputs, RiskItemKey } from '../shared/risk.ts';
-import { buildFacts, checkCommentary } from '../server/services/riskCommentary.ts';
-import { RiskService, parseInstitutional } from '../server/services/risk.ts';
+import type { DailyClose, RiskInputs, RiskItemKey, TwMarketDay } from '../shared/risk.ts';
+import { buildFacts, buildPrompt, checkCommentary } from '../server/services/riskCommentary.ts';
+import { parseInstitutional, parseMarketDays, RiskService, taipeiMonthStart } from '../server/services/risk.ts';
 import type { IMarketDataProvider } from '../server/providers/IPriceProvider.ts';
 
 let passed = 0;
@@ -15,7 +15,10 @@ async function test(name: string, fn: () => void | Promise<void>) {
 }
 
 const series = (...v: number[]): DailyClose[] => v.map((close, i) => ({ date: `2026-11-${String(i + 1).padStart(2, '0')}`, close }));
-const empty: RiskInputs = { us10y: [], sox: [], nasdaq: [], vix: [], usdTwd: [], dxy: [], tsmAdr: [], tsmTw: [], institutional: [] };
+const empty: RiskInputs = { us10y: [], sox: [], nasdaq: [], vix: [], usdTwd: [], dxy: [], tsmAdr: [], tsmTw: [], institutional: [], twMarket: [] };
+const market = (rows: [number, number][]): TwMarketDay[] => rows.map(([index, turnover], i) => ({
+  date: `2026-12-${String(i + 1).padStart(2, '0')}`, index, turnover: turnover * 1e8,
+}));
 const item = (input: Partial<RiskInputs>, key: RiskItemKey) =>
   evaluateRisk({ ...empty, ...input }, 'now').groups.flatMap(g => g.items).find(i => i.key === key)!;
 const inst = (...foreign: number[]) => foreign.map((f, i) => ({ date: `2026-11-0${i + 1}`, foreign: f, trust: 1, dealer: -1 }));
@@ -92,12 +95,99 @@ await test('RiskService：快取、單一來源失敗不影響其他', async () 
   let t = 0;
   const s = new RiskService(provider, async () => { throw new Error('offline'); }, () => t);
   const a = await s.getBoard();
-  assert.ok(a.failed.includes('vix') && a.failed.includes('foreign') && !a.failed.includes('sox'));
+  assert.ok(a.failed.includes('vix') && a.failed.includes('foreign') && a.failed.includes('taiex') && a.failed.includes('turnover') && !a.failed.includes('sox'));
   await s.getBoard();
   assert.equal(calls, 8);
   t = 61_000;
   await s.getBoard();
   assert.equal(calls, 16);
+});
+
+await test('加權漲跌幅與成交值對均量；不夠算就不編造', () => {
+  const prior: [number, number][] = [[100, 100], [100, 100], [100, 100], [100, 100], [100, 100]];
+  assert.equal(item({ twMarket: market([...prior, [101, 80]]) }, 'taiex').level, 'green');
+  assert.match(item({ twMarket: market([...prior, [101, 80]]) }, 'taiex').value, /^\+1\.00%$/);
+  assert.equal(item({ twMarket: market([...prior, [97.5, 80]]) }, 'taiex').level, 'yellow');
+  assert.equal(item({ twMarket: market([...prior, [96, 80]]) }, 'taiex').level, 'red');
+  const normal = item({ twMarket: market([...prior, [101, 80]]) }, 'turnover');
+  assert.equal(normal.level, 'green');
+  assert.equal(normal.value, '80 億');
+  assert.equal(normal.sub, '5 日均量 80%');
+  assert.equal(item({ twMarket: market([...prior, [101, 60]]) }, 'turnover').level, 'yellow');
+  assert.equal(item({ twMarket: market([...prior, [101, 40]]) }, 'turnover').level, 'red');
+  assert.equal(item({ twMarket: market([[100, 100], [101, 50]]) }, 'turnover').value, '—');
+  assert.equal(item({ twMarket: [] }, 'taiex').value, '—');
+  const board = evaluateRisk({ ...empty, us10y: series(5, 5.1) }, 'now');
+  assert.ok(board.failed.includes('taiex') && board.failed.includes('turnover'));
+  assert.notEqual(board.groups.find(g => g.key === 'rates')!.items[0].level, 'unknown');
+  assert.equal(board.groups.find(g => g.key === 'flow')!.items.map(i => i.key).slice(0, 2).join(), 'taiex,turnover');
+});
+
+await test('FMTQIK：兩種格式、壞列略過、這個月失敗就不拿上個月冒充', async () => {
+  assert.deepEqual(parseMarketDays([
+    { Date: '1151201', TradeValue: '100000000000', TAIEX: '100.5', Change: '1' },
+    { Date: '1151202', TradeValue: '0', TAIEX: '101', Change: '1' },
+  ]), [{ date: '2026-12-01', index: 100.5, turnover: 100000000000 }]);
+  const rwd = parseMarketDays({ stat: 'OK', data: [['115/12/16', '1', '80,000,000,000', '1', '36,866.52', '764.46'], ['壞']] });
+  assert.deepEqual(rwd, [{ date: '2026-12-16', index: 36866.52, turnover: 80000000000 }]);
+  assert.deepEqual(parseMarketDays({ stat: '很抱歉，沒有符合條件的資料!' }), []);
+  assert.deepEqual(parseMarketDays(null), []);
+  assert.equal(taipeiMonthStart(Date.parse('2026-12-16T01:00:00Z'), 1), '20261101');
+
+  const urls: string[] = [];
+  const provider: IMarketDataProvider = {
+    fetchTickerQuote: async () => null,
+    fetchTickerBars: async () => series(100, 103).map(p => ({ ...p, open: p.close, high: p.close, low: p.close, volume: 0 })),
+  };
+  const row = (date: string, index: string, value: string) => [date, '1', value, '1', index, '1'];
+  const dec = { stat: 'OK', data: ['11', '12', '13', '14', '15', '16'].map((d, i) => row(`115/12/${d}`, i < 5 ? '100' : '103', i < 5 ? '10000000000' : '6000000000')) };
+  const s = new RiskService(provider, async url => {
+    urls.push(url);
+    if (url.includes('FMTQIK') && url.includes('date=20261201')) return dec;
+    if (url.includes('FMTQIK')) return { stat: 'OK', data: [] };
+    throw new Error('offline');
+  }, () => Date.parse('2026-12-16T01:00:00Z'));
+  const b = await s.getBoard();
+  const taiex = b.groups.flatMap(g => g.items).find(i => i.key === 'taiex')!;
+  const turnover = b.groups.flatMap(g => g.items).find(i => i.key === 'turnover')!;
+  assert.equal(taiex.level, 'green');
+  assert.equal(taiex.value, '+3.00%');
+  assert.equal(turnover.level, 'yellow');
+  assert.equal(turnover.value, '60 億');
+  assert.equal(turnover.sub, '5 日均量 60%');
+  assert.ok(b.failed.includes('foreign') && !b.failed.includes('sox') && !b.failed.includes('taiex'));
+  assert.ok(urls.some(u => u.includes('date=20261201')) && urls.some(u => u.includes('date=20261101')));
+
+  const stale = new RiskService(provider, async url => {
+    if (url.includes('date=20261201')) throw new Error('down');
+    if (url.includes('FMTQIK')) return dec;
+    throw new Error('offline');
+  }, () => Date.parse('2026-12-16T01:00:00Z'));
+  const missed = await stale.getBoard();
+  assert.ok(missed.failed.includes('taiex') && missed.failed.includes('turnover') && !missed.failed.includes('sox'));
+});
+
+await test('解讀先講台股；大盤與成交量可寫，融資與期貨仍不可', () => {
+  const prompt = buildPrompt('數據');
+  assert.match(prompt, /先寫台股：加權指數漲跌、成交值/);
+  assert.match(prompt, /美股、美債、美元只當背景/);
+  assert.match(prompt, /可以寫大盤、成交量/);
+  assert.match(prompt, /融資、期貨/);
+  assert.doesNotMatch(prompt, /數據裡沒有台股大盤指數/);
+  const facts = buildFacts(evaluateRisk({
+    ...empty,
+    us10y: series(5.02, 5.08),
+    twMarket: market([[100, 100], [100, 100], [100, 100], [100, 100], [100, 100], [101, 100]]),
+    institutional: [{ date: '2026-12-06', foreign: 10, trust: 1, dealer: -1 }],
+  }, 'now'));
+  assert.ok(facts.indexOf('加權指數') < facts.indexOf('美債 10 年期'));
+  assert.ok(facts.indexOf('三大法人') === -1 || facts.indexOf('外資現貨') < facts.indexOf('費城半導體'));
+  assert.match(facts, /加權指數：最近一個交易日 \+1\.00%/);
+  const wording = checkCommentary('大盤成交量與量能都偏低，這句只在確認這些用詞沒有被擋下來。', facts);
+  assert.deepEqual(wording.filter(p => /成交量|量能|大盤/.test(p)), []);
+  assert.match(checkCommentary('若把融資餘額寫進來，這句應該被退回，因為這次還沒有這個指標。', facts).join(''), /融資/);
+  assert.match(checkCommentary('加權指數今天明顯下跌，權值股波動可能放大，需要對照成交值。', facts).join(''), /方向寫反/);
+  assert.deepEqual(checkCommentary('加權指數上漲，成交值約為近期均量，開盤後可觀察法人是否轉向。', facts), []);
 });
 
 await test('AI 解讀核對：杜撰數字與買賣建議會被擋', () => {

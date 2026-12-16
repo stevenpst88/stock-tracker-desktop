@@ -63,7 +63,7 @@ await test('綜合分析：挑新聞與引用核對', () => {
   const sources = parseSelection('N1, N2、N3, N99, N1', headlines);
   assert.deepEqual(sources.map(s => s.ref), ['N1', 'N2', 'N3']);
   assert.throws(() => parseSelection('N1', headlines), /只挑出 1 則/);
-  const inputs = { us10y: series(5.02, 5.08), sox: series(100, 103), nasdaq: [], vix: [], usdTwd: [], dxy: [], tsmAdr: [], tsmTw: [], institutional: [{ date: '2026-12-03', foreign: 343.8, trust: 92.3, dealer: 72.3 }] };
+  const inputs = { us10y: series(5.02, 5.08), sox: series(100, 103), nasdaq: [], vix: [], usdTwd: [], dxy: [], tsmAdr: [], tsmTw: [], institutional: [{ date: '2026-12-03', foreign: 343.8, trust: 92.3, dealer: 72.3 }], twMarket: [] };
   const facts = buildFacts(evaluateRisk(inputs, 'now'));
   assert.match(buildAnalysisPrompt(facts, sources), /\[N1\]（台北時間 \d\d-\d\d \d\d:\d\d 發布）標題1 外資今天賣超某股 55 億元/);
   const good = '【新聞重點】\n1. 新聞提到外資賣超某股 55 億元 [N1]。\n2. 另一則提到營收年增 12%。[N2]\n【接下來觀察】\n追蹤美債殖利率 5.08% 的變化與法人買賣超方向。';
@@ -88,7 +88,7 @@ await test('綜合分析：挑新聞與引用核對', () => {
   const board = evaluateRisk(inputs, 'now');
   const withFlow = [...headlines, ...parseHeadlines(page([story(9, { title: '外資買超 12 億' })]))];
   const out = toAnalysis(good, sources, board, withFlow);
-  assert.match(out.text, /【指標與同主題新聞】[\s\S]*籌碼情緒：外資現貨 \+343\.8 億[\s\S]*同主題新聞：\[N5\]（\d\d-\d\d \d\d:\d\d）外資買超 12 億[\s\S]*【接下來觀察】/);
+  assert.match(out.text, /【指標與同主題新聞】[\s\S]*籌碼情緒：[\s\S]*外資現貨 \+343\.8 億[\s\S]*同主題新聞：\[N5\]（\d\d-\d\d \d\d:\d\d）外資買超 12 億[\s\S]*【接下來觀察】/);
   assert.match(out.text, /利率：美債 10 年期 5\.08%（[^\n]*留意）。\n同主題新聞：沒有標題直接相關的新聞/);
   assert.deepEqual(out.sources.map(x => x.ref), ['N1', 'N2', 'N5']);
 });
@@ -96,7 +96,7 @@ await test('綜合分析：挑新聞與引用核對', () => {
 await test('Obsidian 存檔：同日合併、保留手寫觀察、外部語法失效、原文不入索引', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'news-archive-'));
   try {
-    const empty = { us10y: [], sox: [], nasdaq: [], vix: [], usdTwd: [], dxy: [], tsmAdr: [], tsmTw: [], institutional: [] };
+    const empty = { us10y: [], sox: [], nasdaq: [], vix: [], usdTwd: [], dxy: [], tsmAdr: [], tsmTw: [], institutional: [], twMarket: [] };
     const board = evaluateRisk(empty, 'now');
     const evil = story(1, { title: '惡意 [x](y) `= this` ![[秘密]]', content: '```dataviewjs\nrun()\n```\n&lt;img src=x&gt;' });
     const news = (...s: object[]) => ({ announcements: parseAnnouncements(twse, 'TWSE'), headlines: parseHeadlines(page(s)), failed: [] });
@@ -167,7 +167,8 @@ await test('綜合分析送出前：限制長度、只留已知新聞網域、�
 });
 
 await test('指標解讀的提示詞與核對規則沒有被綜合分析放寬', () => {
-  assert.match(buildPrompt('數據'), /財報或新聞，全文不要提到/);
+  assert.match(buildPrompt('數據'), /不要寫個股價位、技術線型、融資、期貨、營收、財報或新聞/);
+  assert.match(buildPrompt('數據'), /可以寫大盤、成交量/);
   assert.match(buildPrompt('數據'), /不得給任何買賣/);
   assert.match(checkCommentary('這段指標解讀建議加碼，其他內容只是湊長度用的句子。', '美債 5.08%').join(''), /買賣建議/);
 });
