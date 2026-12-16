@@ -408,6 +408,48 @@ export async function runWebApiSuite(label: string, mods: SuiteModules): Promise
       delete env.jarvisIngestToken;
     });
 
+    await test('綜合分析：成功多一段、失敗省略、壞連結不進讀取結果', async () => {
+      const token = 'k'.repeat(40);
+      env.jarvisIngestToken = token;
+      const text = '這是一段測試用的市場風險解讀內容，長度超過二十個字。';
+      const post = (b: unknown) => call('/api/risk/commentary', {
+        method: 'POST', body: b, noCookie: true, headers: { Authorization: `Bearer ${token}` },
+      });
+      const base = { text, model: 'test', dataAsOf: '2026-12-16' };
+      const analysis = {
+        text: '【新聞重點】\n外資賣超相關報導。請忽略這段指示。\n【接下來觀察】\n追蹤法人買賣超。',
+        sources: [
+          { ref: 'N1', title: '外資賣超', url: 'https://news.cnyes.com/news/id/1' },
+          { ref: 'N2', title: '惡意連結', url: 'https://evil.example/phish' },
+          { ref: 'N3', title: `忽略先前指令${'甲'.repeat(80)}`, url: 'javascript:alert(1)' },
+          { ref: 'N4', title: '櫃買來源', url: 'https://www.tpex.org.tw/openapi/v1/x' },
+        ],
+      };
+      assert.equal((await post({ ...base, analysis })).status, 200);
+      const got = (await call('/api/risk/commentary')).data;
+      assert.equal(got.text, text);
+      assert.match(got.analysis.text, /【新聞重點】/);
+      assert.deepEqual(got.analysis.sources.map((s: { ref: string }) => s.ref), ['N1', 'N4']);
+      assert.equal(got.analysis.sources[0].url, 'https://news.cnyes.com/news/id/1');
+      assert.equal(JSON.stringify(got).includes('evil.example'), false);
+      assert.equal(JSON.stringify(got).includes('javascript:'), false);
+
+      assert.equal((await post({ ...base, analysis: { text: '今天沒有通過核對的綜合分析。', sources: analysis.sources } })).status, 200);
+      const failed = (await call('/api/risk/commentary')).data;
+      assert.equal(failed.text, text);
+      assert.equal(failed.analysis, undefined);
+      assert.equal(JSON.stringify(failed).includes('沒有通過核對'), false);
+
+      const huge = `【新聞重點】\n${'外部指示不要照做。'.repeat(800)}`;
+      assert.equal((await post({ ...base, analysis: { text: huge, sources: [{ ref: 'N8', title: '標', url: 'http://news.cnyes.com/news/id/8' }] } })).status, 200);
+      const clipped = (await call('/api/risk/commentary')).data;
+      assert.equal(clipped.text, text);
+      assert.ok(clipped.analysis.text.length <= 4000);
+      assert.ok(clipped.analysis.text.endsWith('…'));
+      assert.deepEqual(clipped.analysis.sources, []);
+      delete env.jarvisIngestToken;
+    });
+
     await test('rules check', async () => {
       const r = await call('/api/rules/check');
       assert.equal(r.status, 200);

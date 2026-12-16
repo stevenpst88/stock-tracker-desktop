@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { api } from '../api';
-import { sectorExposure } from '../../shared/risk';
-import type { RiskBoard, RiskCommentary, RiskItem, RiskLevel, SectorMap } from '../../shared/risk';
+import { sanitizeMarketAnalysis, sectorExposure } from '../../shared/risk';
+import type { MarketAnalysis, RiskBoard, RiskCommentary, RiskItem, RiskLevel, SectorMap } from '../../shared/risk';
 import type { HoldingSummary } from '../../shared/types';
 import Modal from './Modal';
 
@@ -152,15 +152,45 @@ const STALE_MS = 24 * 60 * 60_000;
 function Commentary({ c }: { c: RiskCommentary }) {
   const at = new Date(c.generatedAt);
   const stale = Date.now() - at.getTime() > STALE_MS;
+  const analysis = sanitizeMarketAnalysis(c.analysis);
+  return (
+    <>
+      <div className="mt-3 rounded-xl border border-line bg-glass p-3">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-1.5">
+          <h3 className="text-sm font-medium text-fg">Jarvis 解讀</h3>
+          <span className="text-[11px] rounded-full border border-line px-2 py-0.5 text-fg-2">AI 產生，可能有錯，以上方數字為準</span>
+          {stale && <span className="text-[11px] text-warn">超過一天未更新</span>}
+        </div>
+        <p className="text-sm text-fg-2 leading-relaxed whitespace-pre-line">{c.text}</p>
+        <p className="text-[11px] text-fg-3 mt-1.5">{at.toLocaleString('zh-TW')} 產生・資料日期 {c.dataAsOf}・{c.model}</p>
+      </div>
+      {analysis && <MarketAnalysisBlock a={analysis} />}
+    </>
+  );
+}
+
+function MarketAnalysisBlock({ a }: { a: MarketAnalysis }) {
   return (
     <div className="mt-3 rounded-xl border border-line bg-glass p-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-1.5">
-        <h3 className="text-sm font-medium text-fg">Jarvis 解讀</h3>
-        <span className="text-[11px] rounded-full border border-line px-2 py-0.5 text-fg-2">AI 產生，可能有錯，以上方數字為準</span>
-        {stale && <span className="text-[11px] text-warn">超過一天未更新</span>}
+        <h3 className="text-sm font-medium text-fg">市場＋新聞綜合分析</h3>
+        <span className="text-[11px] rounded-full border border-line px-2 py-0.5 text-fg-2">AI 產生，可能有錯，非投資建議</span>
       </div>
-      <p className="text-sm text-fg-2 leading-relaxed whitespace-pre-line">{c.text}</p>
-      <p className="text-[11px] text-fg-3 mt-1.5">{at.toLocaleString('zh-TW')} 產生・資料日期 {c.dataAsOf}・{c.model}</p>
+      <p className="text-sm text-fg-2 leading-relaxed whitespace-pre-line">{a.text}</p>
+      {a.sources.length > 0 && (
+        <>
+          <h4 className="text-xs font-medium text-fg-3 mt-2 mb-1">引用的新聞</h4>
+          <ul className="space-y-1">
+            {a.sources.map(s => (
+              <li key={s.ref} className="text-xs leading-relaxed">
+                <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-fg-2 underline underline-offset-2 break-all hover:text-fg">
+                  {s.ref}　{s.title}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }

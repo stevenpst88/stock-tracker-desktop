@@ -508,7 +508,8 @@ export function createApiHandler(opts: ApiOptions) {
     if (!timingSafeEqual(digest(given), digest(expected))) return errorReply(401, '金鑰錯誤');
     let body: unknown;
     try {
-      body = JSON.parse(await readBody(req, 16 * 1024));
+      // 指標解讀本身不到 16KB。綜合分析內文與新聞連結另計，送出前已截斷，這裡只留餘裕。
+      body = JSON.parse(await readBody(req, 64 * 1024));
     } catch (e) {
       if (e instanceof HttpError) throw e;
       throw v.bad('JSON 格式錯誤');

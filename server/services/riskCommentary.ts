@@ -1,18 +1,31 @@
 // Jarvis AI 解讀：提示詞、輸出核對、存取（存在 settings 的 risk_commentary）。
 import type { DbExecutor } from '../db/types.ts';
+import { sanitizeMarketAnalysis } from '../../shared/risk.ts';
 import type { RiskBoard, RiskCommentary } from '../../shared/risk.ts';
 import { getSetting, setSetting } from './settings.ts';
 
 export const COMMENTARY_KEY = 'risk_commentary';
 
+function storedCommentary(c: RiskCommentary): RiskCommentary {
+  const analysis = sanitizeMarketAnalysis(c.analysis);
+  const stored: RiskCommentary = { text: c.text, model: c.model, dataAsOf: c.dataAsOf, generatedAt: c.generatedAt };
+  if (analysis) stored.analysis = analysis;
+  return stored;
+}
+
 export async function readCommentary(db: DbExecutor): Promise<RiskCommentary | null> {
   const raw = await getSetting(db, COMMENTARY_KEY);
   if (!raw) return null;
-  try { return JSON.parse(raw) as RiskCommentary; } catch { return null; }
+  try {
+    const parsed = JSON.parse(raw) as Partial<RiskCommentary> | null;
+    if (!parsed || typeof parsed.text !== 'string' || typeof parsed.model !== 'string') return null;
+    if (typeof parsed.dataAsOf !== 'string' || typeof parsed.generatedAt !== 'string') return null;
+    return storedCommentary(parsed as RiskCommentary);
+  } catch { return null; }
 }
 
 export async function saveCommentary(db: DbExecutor, c: RiskCommentary): Promise<void> {
-  await setSetting(db, COMMENTARY_KEY, JSON.stringify(c));
+  await setSetting(db, COMMENTARY_KEY, JSON.stringify(storedCommentary(c)));
 }
 
 /** 容易寫反的方向由程式判定，附在數據後面讓模型照用 */

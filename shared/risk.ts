@@ -328,6 +328,18 @@ export function sectorExposure(holdings: { stockCode: string; market: string; cu
 
 // ── Jarvis AI 解讀 ───────────────────────────────────────
 
+export interface MarketAnalysisSource {
+  ref: string;
+  title: string;
+  url: string;
+}
+
+/** 通過核對的「市場＋新聞綜合分析」。沒有這段時，畫面只留指標解讀。 */
+export interface MarketAnalysis {
+  text: string;
+  sources: MarketAnalysisSource[];
+}
+
 export interface RiskCommentary {
   text: string;
   model: string;
@@ -335,4 +347,93 @@ export interface RiskCommentary {
   dataAsOf: string;
   /** 伺服器收到的時間（ISO） */
   generatedAt: string;
+  /**
+   * 當日綜合分析。省略表示沒產生、沒通過核對，或連結不合格。
+   * 不影響 text：指標解讀的內容與核對規則維持原樣。
+   */
+  analysis?: MarketAnalysis;
+}
+
+/** 綜合分析內文上限。模型原文最多約 2000 字，程式插入的指標對照再加一段。 */
+export const ANALYSIS_TEXT_MAX = 4000;
+export const ANALYSIS_TEXT_MIN = 20;
+/** 新聞標題上限。外部標題可能夾帶指示，送出與顯示前先截斷。 */
+export const ANALYSIS_TITLE_MAX = 120;
+export const ANALYSIS_SOURCES_MAX = 24;
+export const ANALYSIS_URL_MAX = 300;
+
+/**
+ * 新聞連結允許的網域，對應 scripts/lib/news.mts 的三個來源。
+ * 鉅亨文章頁是 news.cnyes.com（不是抓取用的 api.cnyes.com）。
+ */
+export const NEWS_LINK_HOSTS = ['news.cnyes.com', 'www.tpex.org.tw', 'openapi.twse.com.tw'] as const;
+
+const ANALYSIS_FAILURE = /^(?:今天沒有通過核對的綜合分析[。.]?|綜合分析失敗[：:][\s\S]*)$/;
+
+function stripHidden(s: string): string {
+  return s
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, '');
+}
+
+function limitChars(s: string, max: number): string {
+  if (s.length <= max) return s;
+  return `${s.slice(0, max - 1)}…`;
+}
+
+/** 只留 https、沒有帳號密碼、網域在允許清單裡的連結；其他一律丟掉。 */
+export function newsSourceUrl(raw: string): string | null {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  if (s.length === 0 || s.length > ANALYSIS_URL_MAX) return null;
+  if (!s.startsWith('https://') || /[\s@\\]/.test(s)) return null;
+  let url: URL;
+  try { url = new URL(s); } catch { return null; }
+  if (url.protocol !== 'https:' || url.username !== '' || url.password !== '' || url.port !== '') return null;
+  if (!(NEWS_LINK_HOSTS as readonly string[]).includes(url.hostname)) return null;
+  url.hash = '';
+  const out = url.toString();
+  return out.length <= ANALYSIS_URL_MAX ? out : null;
+}
+
+/**
+ * 綜合分析送出與讀出前的限制。不合格回傳 null，呼叫端就不要附這段，
+ * 也不要改成失敗說明或空白物件。
+ */
+export function sanitizeMarketAnalysis(input: unknown): MarketAnalysis | null {
+  if (input == null || typeof input !== 'object' || Array.isArray(input)) return null;
+  const raw = input as Record<string, unknown>;
+  if (typeof raw.text !== 'string') return null;
+  const text = limitChars(
+    stripHidden(raw.text).replace(/[ \t\r ]+/g, ' ').replace(/ ?\n[ \n]*/g, '\n').trim(),
+    ANALYSIS_TEXT_MAX,
+  );
+  if (text.length < ANALYSIS_TEXT_MIN || ANALYSIS_FAILURE.test(text)) return null;
+
+  const sources: MarketAnalysisSource[] = [];
+  const seen = new Set<string>();
+  if (Array.isArray(raw.sources)) {
+    for (const item of raw.sources) {
+      if (sources.length >= ANALYSIS_SOURCES_MAX) break;
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const source = item as Record<string, unknown>;
+      if (typeof source.ref !== 'string' || !/^N[1-9]\d{0,2}$/.test(source.ref) || seen.has(source.ref)) continue;
+      if (typeof source.title !== 'string' || typeof source.url !== 'string') continue;
+      const url = newsSourceUrl(source.url);
+      const title = limitChars(stripHidden(source.title).replace(/\s+/g, ' ').trim(), ANALYSIS_TITLE_MAX);
+      if (!url || !title) continue;
+      seen.add(source.ref);
+      sources.push({ ref: source.ref, title, url });
+    }
+  }
+  return { text, sources };
+}
+
+/** 指標解讀三個欄位原樣保留；綜合分析沒通過限制就不放進 body。 */
+export function attachMarketAnalysis(
+  body: { text: string; model: string; dataAsOf: string },
+  analysis: unknown,
+): { text: string; model: string; dataAsOf: string; analysis?: MarketAnalysis } {
+  const clean = sanitizeMarketAnalysis(analysis);
+  return clean ? { ...body, analysis: clean } : { ...body };
 }
