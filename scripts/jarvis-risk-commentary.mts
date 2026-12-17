@@ -1,6 +1,6 @@
 // Jarvis 用：抓市場風險數據 → 本機 Ollama 解讀 → 核對 → 有存檔目錄時再產生「市場＋新聞綜合分析」。
 // 指標解讀一定回傳網頁版；綜合分析通過核對才附在同一筆，失敗就只回傳指標解讀。公告與新聞仍寫進 Obsidian。
-// 解讀提示詞在 server/services/riskCommentary.ts 的 buildPrompt：先講台股（加權、成交值、三大法人），美股、美債、美元當背景。
+// 解讀提示詞在 server/services/riskCommentary.ts 的 buildPrompt：先講台股（加權、成交值、三大法人、融資餘額、台指期外資未平倉），美股、美債、美元當背景。仍不給買賣建議。
 //   node --experimental-strip-types --no-warnings scripts/jarvis-risk-commentary.mts [--dry-run]
 // 設定（環境變數，或 ~/.stock-tracker-jarvis.env）：STOCK_TRACKER_URL、JARVIS_INGEST_TOKEN；
 // 選用 OLLAMA_URL、RISK_MODEL、RISK_ARCHIVE_DIR（預設 ~/Obsidian/Jarvis/04-Knowledge/市場風險；

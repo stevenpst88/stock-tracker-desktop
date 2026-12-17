@@ -81,18 +81,20 @@ export default function MarketRisk({ holdings }: { holdings: HoldingSummary[] })
             {board.groups.map(g => (
               <div key={g.key} className={clsx('rounded-xl border bg-glass p-3 min-w-0', BORDER[g.level])}>
                 <div className="flex items-center gap-2 text-sm font-medium text-fg"><Dot level={g.level} />{g.label}</div>
-                <div className="text-xs text-fg-3 mt-0.5 mb-1 truncate">{g.summary}</div>
+                <div className="text-xs text-fg-3 mt-0.5 mb-1 leading-snug">{g.summary}</div>
                 {g.items.map(i => (
                   <button
                     key={i.key}
                     onClick={() => setSelected(i)}
-                    className="w-full flex items-start gap-2 py-2 border-t border-line text-left hover:bg-glass-hover transition-colors"
+                    className="w-full min-w-0 py-2 border-t border-line text-left hover:bg-glass-hover transition-colors"
                   >
-                    <span className="mt-1.5 flex"><Dot level={i.level} /></span>
-                    <span className="text-sm text-fg whitespace-nowrap">{i.label}</span>
-                    <span className="ml-auto text-right tabular-nums">
-                      <span className={clsx('block text-sm font-semibold', valueColor(i))}>{i.value}</span>
-                      <span className="block text-[11px] text-fg-3">{i.sub}</span>
+                    <span className="flex items-center gap-2">
+                      <Dot level={i.level} />
+                      <span className="text-sm text-fg">{i.label}</span>
+                    </span>
+                    <span className="mt-0.5 block text-right tabular-nums">
+                      <span className={clsx('text-sm font-semibold', valueColor(i))}>{i.value}</span>
+                      <span className="ml-2 text-[11px] text-fg-3">{i.sub}</span>
                     </span>
                   </button>
                 ))}

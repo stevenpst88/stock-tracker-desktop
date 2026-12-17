@@ -2,7 +2,7 @@
 import type { DbExecutor } from '../db/types.ts';
 import type { IMarketDataProvider } from '../providers/IPriceProvider.ts';
 import { evaluateRisk, sectorFromCode, sectorFromText } from '../../shared/risk.ts';
-import type { DailyClose, InstitutionalDay, RiskBoard, SectorMap, TwMarketDay } from '../../shared/risk.ts';
+import type { DailyClose, InstitutionalDay, MarginSnap, RiskBoard, SectorMap, TwMarketDay, TxForeignOi } from '../../shared/risk.ts';
 
 const BOARD_TTL_MS = 10 * 60_000;
 /** 有項目抓失敗時只快取一下，讓下次重試 */
@@ -16,6 +16,10 @@ const TIMEOUT_MS = 15_000;
 const BFI82U = 'https://www.twse.com.tw/rwd/zh/fund/BFI82U?response=json';
 /** 上市每日成交資訊（加權收盤、成交金額）。date=當月 1 日會回該月；未設定環境變數就打證交所。 */
 const FMTQIK = 'https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json';
+/** 信用交易統計的市場彙總（融資金額）。不帶日期會回最新交易日。 */
+const MARGIN_URL = 'https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?response=json&selectType=MS';
+/** 期交所三大法人、區分各期貨契約。只取臺股期貨的外資及陸資。 */
+const TXOI_URL = 'https://openapi.taifex.com.tw/v1/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate';
 const INDUSTRY_SOURCES = [
   { url: 'https://openapi.twse.com.tw/v1/opendata/t187ap03_L', code: '公司代號', industry: '產業別' },
   { url: 'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O', code: 'SecuritiesCompanyCode', industry: 'SecuritiesIndustryCode' },
@@ -91,6 +95,53 @@ export function parseMarketDays(raw: unknown): TwMarketDay[] {
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
+function ymd(v: string): string {
+  const m = /^(\d{4})(\d{2})(\d{2})$/.exec(v.trim());
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
+}
+
+function intField(v: unknown): number | null {
+  if (typeof v === 'number') return Number.isInteger(v) ? v : null;
+  if (typeof v !== 'string' || !/^-?\d+$/.test(v.replace(/,/g, '').trim())) return null;
+  const n = Number(v.replace(/,/g, '').trim());
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+/** 融資金額列的單位是仟元。餘額不是正數就當沒抓到，不回 0。 */
+export function parseMargin(raw: unknown): MarginSnap | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const body = raw as { stat?: string; date?: string; tables?: { fields?: unknown; data?: unknown }[] };
+  if (body.stat !== 'OK' || !Array.isArray(body.tables)) return null;
+  const table = body.tables.find(t => Array.isArray(t.fields) && t.fields.includes('今日餘額') && t.fields.includes('前日餘額'));
+  if (!table || !Array.isArray(table.fields) || !Array.isArray(table.data)) return null;
+  const fields = table.fields as string[];
+  const row = (table.data as unknown[][]).find(r => Array.isArray(r) && String(r[0] ?? '').startsWith('融資金額'));
+  if (!row) return null;
+  const prev = intField(row[fields.indexOf('前日餘額')]);
+  const cur = intField(row[fields.indexOf('今日餘額')]);
+  const date = ymd(String(body.date ?? ''));
+  if (!date || prev === null || cur === null || prev <= 0 || cur <= 0) return null;
+  return { date, previous: prev * 1000, balance: cur * 1000 };
+}
+
+/** 期交所三大法人明細裡的臺股期貨、外資及陸資。口數對不上或兩邊都是 0 就當沒抓到。 */
+export function parseTxForeignOi(raw: unknown): TxForeignOi | null {
+  if (!Array.isArray(raw)) return null;
+  const row = raw.find(x => {
+    if (!x || typeof x !== 'object') return false;
+    const r = x as Record<string, unknown>;
+    return r.ContractCode === '臺股期貨' && r.Item === '外資及陸資';
+  }) as Record<string, unknown> | undefined;
+  if (!row) return null;
+  const date = ymd(String(row.Date ?? ''));
+  const long = intField(row['OpenInterest(Long)']);
+  const short = intField(row['OpenInterest(Short)']);
+  const net = intField(row['OpenInterest(Net)']);
+  if (!date || long === null || short === null || net === null) return null;
+  if (long < 0 || short < 0 || (long === 0 && short === 0) || net !== long - short) return null;
+  return { date, net, long, short };
+}
+
 /** 以台北時間取某個月的 1 日，給 FMTQIK 的 date 參數 */
 export function taipeiMonthStart(ms: number, monthsBack = 0): string {
   const shifted = new Date(ms + 8 * 3600_000);
@@ -126,13 +177,15 @@ export class RiskService {
   }
 
   private async build(): Promise<RiskBoard> {
-    const [us10y, sox, nasdaq, vix, usdTwd, dxy, tsmAdr, tsmTw, institutional, twMarket] = await Promise.all([
+    const [us10y, sox, nasdaq, vix, usdTwd, dxy, tsmAdr, tsmTw, institutional, twMarket, margin, txForeignOi] = await Promise.all([
       ...['^TNX', '^SOX', '^IXIC', '^VIX', 'TWD=X', 'DX-Y.NYB', 'TSM', '2330.TW'].map(t => this.closes(t)),
       this.institutional(),
       this.twMarket(),
-    ]) as [DailyClose[], DailyClose[], DailyClose[], DailyClose[], DailyClose[], DailyClose[], DailyClose[], DailyClose[], InstitutionalDay[], TwMarketDay[]];
+      this.margin(),
+      this.txForeignOi(),
+    ]) as [DailyClose[], DailyClose[], DailyClose[], DailyClose[], DailyClose[], DailyClose[], DailyClose[], DailyClose[], InstitutionalDay[], TwMarketDay[], MarginSnap | null, TxForeignOi | null];
     const value = evaluateRisk(
-      { us10y, sox, nasdaq, vix, usdTwd, dxy, tsmAdr, tsmTw, institutional, twMarket },
+      { us10y, sox, nasdaq, vix, usdTwd, dxy, tsmAdr, tsmTw, institutional, twMarket, margin, txForeignOi },
       new Date(this.now()).toISOString(),
     );
     this.board = { until: this.now() + (value.failed.length > 0 ? PARTIAL_TTL_MS : BOARD_TTL_MS), value };
@@ -169,6 +222,24 @@ export class RiskService {
     const byDate = new Map<string, TwMarketDay>();
     for (const day of [...previous, ...current]) byDate.set(day.date, day);
     return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  private async margin(): Promise<MarginSnap | null> {
+    try {
+      return parseMargin(await this.fetchJson(process.env.RISK_MARGIN_URL?.trim() || MARGIN_URL));
+    } catch (e) {
+      console.warn('[Risk] margin failed:', (e as Error).message);
+      return null;
+    }
+  }
+
+  private async txForeignOi(): Promise<TxForeignOi | null> {
+    try {
+      return parseTxForeignOi(await this.fetchJson(process.env.RISK_TXOI_URL?.trim() || TXOI_URL));
+    } catch (e) {
+      console.warn('[Risk] tx oi failed:', (e as Error).message);
+      return null;
+    }
   }
 
   /** 最近幾個交易日的三大法人（由舊到新）；最新一天抓不到就回空陣列 */

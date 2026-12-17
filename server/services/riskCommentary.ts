@@ -45,7 +45,7 @@ function verdicts(board: RiskBoard): string[] {
   return out;
 }
 
-const FACT_FIRST = ['taiex', 'turnover', 'foreign', 'trust', 'dealer'] as const;
+const FACT_FIRST = ['taiex', 'turnover', 'foreign', 'trust', 'dealer', 'margin', 'txForeignOi'] as const;
 
 export function buildFacts(board: RiskBoard): string {
   const items = board.groups.flatMap(g => g.items.map(i => ({ group: g.label, item: i })));
@@ -57,7 +57,7 @@ export function buildFacts(board: RiskBoard): string {
 
 export function buildPrompt(facts: string): string {
   return `你是台股風險解讀助手。只能根據下列數據，用繁體中文寫 250 字內，分三段：今天最需要注意什麼、指標之間互相支持或矛盾之處、開盤後可觀察什麼。
-先寫台股：加權指數漲跌、成交值相對近 5 日均量、三大法人買賣超。美股、美債、美元只當背景，放在台股之後，不要把它們寫成主角。
+先寫台股：加權指數漲跌、成交值相對近 5 日均量、三大法人買賣超、融資餘額、台指期外資未平倉。美股、美債、美元只當背景，放在台股之後，不要把它們寫成主角。
 規則：
 - 不得杜撰數字、新聞或原因；引用數字必須和數據完全一致。
 - 數字一律用阿拉伯數字（例如 5.08%、17bp、49.1 億），不可寫成中文數字，不可寫「百分之」（一律用 %），不可四捨五入。
@@ -68,11 +68,11 @@ export function buildPrompt(facts: string): string {
 - 不得給任何買賣、加減碼、進出場建議；全文不要出現「加碼」「減碼」「進場」「出場」「停利」這些詞。
 - 法人動向只用「買超」「賣超」描述，方向照程式判定；不要寫「賣壓」「買壓」。
 - 寫「升值」「貶值」時，同一句裡的主詞一定是「台幣」，例如「台幣升值 0.5%」；不可寫「美元兌台幣升值」。
-- 數據裡有加權指數或成交值就要寫到；標成無資料的項目不要提，也不要編造數字。可以寫大盤、成交量、成交值、量能。
-- 不要寫個股價位、技術線型、融資、期貨、營收、財報或新聞，也不要寫「前波高點」「支撐位」「突破」。
-- 加權指數的漲跌方向照數據，不可寫反。
+- 數據裡有加權指數、成交值、融資餘額或台指期外資未平倉就要寫到；標成無資料的項目不要提，也不要編造數字。可以寫大盤、成交量、成交值、量能、融資餘額、台指期外資未平倉。
+- 不要寫個股價位、技術線型、選擇權、融資維持率、營收、財報或新聞，也不要寫「前波高點」「支撐位」「突破」。
+- 加權指數的漲跌方向照數據，不可寫反。台指期外資未平倉的淨多、淨空也不可寫反。
 - 法人只有單日資料時，不可寫「持續流入」「連續買超」之類的趨勢。
-- 第三段優先追蹤加權指數、成交值與法人買賣超是否轉向，其次才是美債、美股或台幣。
+- 第三段優先追蹤加權指數、成交值、法人買賣超、融資餘額與台指期外資未平倉，其次才是美債、美股或台幣。
 - 純文字，不用 Markdown。
 
 數據：
@@ -91,7 +91,7 @@ const RED_WORD = /(?<!(?:未|沒有|並無|尚無)[^，。；]{0,6})(警示|紅�
 export const REASSURE = /(無需|不必|無須|毋須|不用|不需)[^，。；]{0,4}擔|放心|樂觀|風險(可控|不大|有限|很低|較低|偏低)|無虞|不足為(慮|懼)|整體[^，。；]{0,10}(穩定|穩健|安全)/;
 
 // 數據裡沒有的價位或尚未納入的指標；facts 本身出現過的詞不算。大盤、成交量、加權已開放。
-const BEYOND = /前波|高點|低點|支撐(位|點|區|關卡)|壓力(位|區|關卡)|突破|跌破|站上|均線|季線|月線|年線|價位|點位|K ?線|融資|期貨|營收|財報/g;
+const BEYOND = /前波|高點|低點|支撐(位|點|區|關卡)|壓力(位|區|關卡)|突破|跌破|站上|均線|季線|月線|年線|價位|點位|K ?線|選擇權|維持率|營收|財報/g;
 // 假設語氣要出現在相反方向的詞「之前」：「是否轉為賣超」可以，「賣超是否收斂」不行
 const HYPOTHETICAL = /是否|能否|若|如果|會不會|可能/;
 const CLAUSE_BREAK = /[。，；！？\n]/;
@@ -137,6 +137,11 @@ export function checkDirections(t: string, facts: string): string[] {
     if (taiex && /加權/.test(c)) {
       const opposite = taiex === '+' ? /下跌|重挫|大跌|走跌|下挫|收黑/ : /上漲|大漲|走高|收紅|反彈/;
       if (opposite.test(c) && !HYPOTHETICAL.test(c)) problems.push(`加權指數是${taiex === '+' ? '上漲' : '下跌'}，方向寫反了`);
+    }
+    const oi = /台指期貨外資未平倉淨額為(淨多|淨空)/.exec(facts)?.[1];
+    if (oi && /台指期/.test(c)) {
+      const opposite = oi === '淨多' ? '淨空' : '淨多';
+      if (c.includes(opposite) && !HYPOTHETICAL.test(c)) problems.push(`台指期外資未平倉是${oi}，不可寫成${opposite}`);
     }
   }
   return problems;
