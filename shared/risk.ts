@@ -4,7 +4,8 @@
 export type RiskLevel = 'red' | 'yellow' | 'green' | 'info' | 'unknown';
 export type RiskGroupKey = 'rates' | 'us' | 'flow' | 'fx';
 export type RiskItemKey =
-  | 'us10y' | 'sox' | 'nasdaq' | 'tsmAdr' | 'taiex' | 'turnover' | 'foreign' | 'trust' | 'dealer' | 'vix' | 'usdTwd' | 'dxy';
+  | 'us10y' | 'sox' | 'nasdaq' | 'tsmAdr' | 'taiex' | 'turnover'
+  | 'foreign' | 'trust' | 'dealer' | 'margin' | 'txForeignOi' | 'vix' | 'usdTwd' | 'dxy';
 
 export interface DailyClose { date: string; close: number }
 
@@ -13,6 +14,12 @@ export interface InstitutionalDay { date: string; foreign: number; trust: number
 
 /** 證交所上市大盤一日：加權收盤與成交金額（元）。由舊到新。 */
 export interface TwMarketDay { date: string; index: number; turnover: number }
+
+/** 上市融資金額。balance、previous 為元；缺資料用 null，不要填 0。 */
+export interface MarginSnap { date: string; balance: number; previous: number }
+
+/** 臺股期貨外資未平倉。net 為口，正是淨多、負是淨空。 */
+export interface TxForeignOi { date: string; net: number; long: number; short: number }
 
 export interface RiskInputs {
   us10y: DailyClose[];
@@ -27,6 +34,9 @@ export interface RiskInputs {
   institutional: InstitutionalDay[];
   /** 證交所上市大盤；缺資料時用空陣列，不要填 0 */
   twMarket: TwMarketDay[];
+  /** 缺資料時省略或 null，不要填 0 */
+  margin?: MarginSnap | null;
+  txForeignOi?: TxForeignOi | null;
 }
 
 export interface RiskExplain {
@@ -62,6 +72,10 @@ export const THRESHOLDS = {
   foreign: { yellow: -100, red: -300, streak: 3 },
   /** 今日成交金額 ÷ 前 5 個交易日平均，百分比 */
   turnover: { yellowPct: 70, redPct: 50 },
+  /** 融資餘額較前日增加的百分比 */
+  margin: { yellowPct: 1, redPct: 2 },
+  /** 臺股期貨外資未平倉淨額（口）；愈負愈偏空 */
+  txForeignOi: { yellow: -20_000, red: -60_000 },
 } as const;
 
 /** 比較「近 5 個交易日」 */
@@ -148,6 +162,18 @@ const TEXT: Record<RiskItemKey, Text> = {
     impact: ['避險部位進出多為短線，參考性低於外資與投信'],
     checks: ['搭配外資與投信一起看'],
   },
+  margin: {
+    what: '全體上市股票的融資金額餘額，和前一個交易日相比。',
+    rule: `較前日增加 ≥${THRESHOLDS.margin.yellowPct}% 為留意，≥${THRESHOLDS.margin.redPct}% 為警示。餘額下降不亮燈。`,
+    impact: ['融資餘額上升代表市場槓桿變高，指數回檔時賣壓可能比較集中'],
+    checks: ['對照加權指數是上漲還是下跌', '這是全體上市的金額，不是單一持股的融資'],
+  },
+  txForeignOi: {
+    what: '期交所臺股期貨外資及陸資的未平倉口數淨額。負值是淨空，正值是淨多。',
+    rule: `淨空 ≥${-THRESHOLDS.txForeignOi.yellow} 口為留意，≥${-THRESHOLDS.txForeignOi.red} 口為警示。淨多或不達上述口數不亮燈。`,
+    impact: ['外資在台指期的淨空變大時，和現貨買賣超不一定同一天同方向'],
+    checks: ['對照外資現貨是買超還是賣超', '這只含臺股期貨，不含小型臺指、微型臺指或選擇權'],
+  },
   vix: {
     what: 'VIX 是美股 S&P 500 的預期波動度，常稱恐慌指數。',
     rule: `≥${THRESHOLDS.vix.yellow} 為留意，≥${THRESHOLDS.vix.red} 為警示。`,
@@ -171,7 +197,9 @@ const TEXT: Record<RiskItemKey, Text> = {
 const LABEL: Record<RiskItemKey, string> = {
   us10y: '美債 10 年期', sox: '費城半導體', nasdaq: '那斯達克', tsmAdr: '台積電 ADR',
   taiex: '加權指數', turnover: '成交值',
-  foreign: '外資現貨', trust: '投信', dealer: '自營商', vix: 'VIX 恐慌指數', usdTwd: '美元／台幣', dxy: '美元指數',
+  foreign: '外資現貨', trust: '投信', dealer: '自營商',
+  margin: '融資餘額', txForeignOi: '台指期外資未平倉',
+  vix: 'VIX 恐慌指數', usdTwd: '美元／台幣', dxy: '美元指數',
 };
 
 const LEVEL_WORD: Record<RiskLevel, string> = { red: '警示', yellow: '留意', green: '未達門檻', info: '僅供參考', unknown: '無資料' };
@@ -271,6 +299,27 @@ export function sellStreak(days: InstitutionalDay[]): number {
   return n;
 }
 
+function marginItem(snap: MarginSnap | null | undefined): RiskItem {
+  if (!snap || !(snap.balance > 0) || !(snap.previous > 0)) return missing('margin');
+  const pct = Math.round((snap.balance / snap.previous - 1) * 1000) / 10;
+  const t = THRESHOLDS.margin;
+  const level: RiskLevel = pct >= t.redPct ? 'red' : pct >= t.yellowPct ? 'yellow' : 'green';
+  const yi = (n: number) => num(n / 1e8, 0);
+  const delta = num((snap.balance - snap.previous) / 1e8, 1);
+  return make('margin', level, `${yi(snap.balance)} 億`, `較前日 ${pct > 0 ? '+' : ''}${delta} 億`, dir(pct), snap.date,
+    `融資餘額 ${yi(snap.balance)} 億元，較前日 ${pct > 0 ? '增加' : pct < 0 ? '減少' : '持平'} ${delta.replace(/^-/, '')} 億元（${pct > 0 ? '+' : ''}${pct}%）。`);
+}
+
+function txOiItem(snap: TxForeignOi | null | undefined): RiskItem {
+  if (!snap || snap.long < 0 || snap.short < 0 || (snap.long === 0 && snap.short === 0)) return missing('txForeignOi');
+  const t = THRESHOLDS.txForeignOi;
+  const level: RiskLevel = snap.net <= t.red ? 'red' : snap.net <= t.yellow ? 'yellow' : 'green';
+  const side = snap.net > 0 ? '淨多' : snap.net < 0 ? '淨空' : '零';
+  const abs = num(Math.abs(snap.net), 0);
+  return make('txForeignOi', level, `${num(snap.net, 0)} 口`, `多 ${num(snap.long, 0)}／空 ${num(snap.short, 0)}`, dir(snap.net), snap.date,
+    `台指期貨外資未平倉淨額為${side}${side === '零' ? '' : ` ${abs} 口`}（多方 ${num(snap.long, 0)} 口、空方 ${num(snap.short, 0)} 口）。`);
+}
+
 function instItems(days: InstitutionalDay[]): RiskItem[] {
   const d = days[days.length - 1];
   if (!d) return [missing('foreign'), missing('trust'), missing('dealer')];
@@ -306,7 +355,10 @@ export function evaluateRisk(input: RiskInputs, fetchedAt: string): RiskBoard {
   const groups = [
     group('rates', '利率', [us10yItem(input.us10y)]),
     group('us', '美股半導體', [indexItem('sox', input.sox), indexItem('nasdaq', input.nasdaq), adrItem(input.tsmAdr, input.tsmTw, input.usdTwd)]),
-    group('flow', '籌碼情緒', [indexItem('taiex', taiex, 2), turnoverItem(market), ...instItems(input.institutional), vixItem(input.vix)]),
+    group('flow', '籌碼情緒', [
+      indexItem('taiex', taiex, 2), turnoverItem(market), ...instItems(input.institutional),
+      marginItem(input.margin), txOiItem(input.txForeignOi), vixItem(input.vix),
+    ]),
     group('fx', '匯率資金', [usdTwdItem(input.usdTwd), dxyItem(input.dxy)]),
   ];
   return {

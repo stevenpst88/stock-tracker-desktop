@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { evaluateRisk, sectorExposure, sectorFromCode, sectorFromText } from '../shared/risk.ts';
 import type { DailyClose, RiskInputs, RiskItemKey, TwMarketDay } from '../shared/risk.ts';
 import { buildFacts, buildPrompt, checkCommentary } from '../server/services/riskCommentary.ts';
-import { parseInstitutional, parseMarketDays, RiskService, taipeiMonthStart } from '../server/services/risk.ts';
+import { parseInstitutional, parseMargin, parseMarketDays, parseTxForeignOi, RiskService, taipeiMonthStart } from '../server/services/risk.ts';
 import type { IMarketDataProvider } from '../server/providers/IPriceProvider.ts';
 
 let passed = 0;
@@ -95,7 +95,7 @@ await test('RiskService：快取、單一來源失敗不影響其他', async () 
   let t = 0;
   const s = new RiskService(provider, async () => { throw new Error('offline'); }, () => t);
   const a = await s.getBoard();
-  assert.ok(a.failed.includes('vix') && a.failed.includes('foreign') && a.failed.includes('taiex') && a.failed.includes('turnover') && !a.failed.includes('sox'));
+  assert.ok(a.failed.includes('vix') && a.failed.includes('foreign') && a.failed.includes('taiex') && a.failed.includes('turnover') && a.failed.includes('margin') && a.failed.includes('txForeignOi') && !a.failed.includes('sox'));
   await s.getBoard();
   assert.equal(calls, 8);
   t = 61_000;
@@ -117,8 +117,11 @@ await test('加權漲跌幅與成交值對均量；不夠算就不編造', () =>
   assert.equal(item({ twMarket: market([...prior, [101, 40]]) }, 'turnover').level, 'red');
   assert.equal(item({ twMarket: market([[100, 100], [101, 50]]) }, 'turnover').value, '—');
   assert.equal(item({ twMarket: [] }, 'taiex').value, '—');
+  assert.equal(item({}, 'margin').value, '—');
+  assert.equal(item({ margin: { date: '2026-12-17', balance: 0, previous: 100e8 } }, 'margin').value, '—');
+  assert.equal(item({}, 'txForeignOi').value, '—');
   const board = evaluateRisk({ ...empty, us10y: series(5, 5.1) }, 'now');
-  assert.ok(board.failed.includes('taiex') && board.failed.includes('turnover'));
+  assert.ok(board.failed.includes('taiex') && board.failed.includes('turnover') && board.failed.includes('margin') && board.failed.includes('txForeignOi'));
   assert.notEqual(board.groups.find(g => g.key === 'rates')!.items[0].level, 'unknown');
   assert.equal(board.groups.find(g => g.key === 'flow')!.items.map(i => i.key).slice(0, 2).join(), 'taiex,turnover');
 });
@@ -167,12 +170,50 @@ await test('FMTQIK：兩種格式、壞列略過、這個月失敗就不拿上�
   assert.ok(missed.failed.includes('taiex') && missed.failed.includes('turnover') && !missed.failed.includes('sox'));
 });
 
-await test('解讀先講台股；大盤與成交量可寫，融資與期貨仍不可', () => {
+await test('融資餘額與台指期外資未平倉；缺資料不填 0', () => {
+  const yi = (n: number) => n * 1e8;
+  assert.equal(item({ margin: { date: '2026-12-17', previous: yi(100), balance: yi(100.4) } }, 'margin').level, 'green');
+  const up = item({ margin: { date: '2026-12-17', previous: yi(100), balance: yi(101) } }, 'margin');
+  assert.equal(up.level, 'yellow');
+  assert.equal(up.value, '101 億');
+  assert.equal(up.sub, '較前日 +1.0 億');
+  assert.equal(item({ margin: { date: '2026-12-17', previous: yi(100), balance: yi(102) } }, 'margin').level, 'red');
+  assert.equal(item({ margin: { date: '2026-12-17', previous: yi(100), balance: yi(99) } }, 'margin').level, 'green');
+  const mild = item({ txForeignOi: { date: '2026-12-16', net: -10_000, long: 1_000, short: 11_000 } }, 'txForeignOi');
+  assert.equal(mild.level, 'green');
+  assert.equal(mild.value, '-10,000 口');
+  assert.equal(item({ txForeignOi: { date: '2026-12-16', net: -20_000, long: 1_000, short: 21_000 } }, 'txForeignOi').level, 'yellow');
+  const deep = item({ txForeignOi: { date: '2026-12-16', net: -60_000, long: 1_000, short: 61_000 } }, 'txForeignOi');
+  assert.equal(deep.level, 'red');
+  assert.match(deep.explain.now, /淨空 60,000 口/);
+  assert.equal(item({ txForeignOi: { date: '2026-12-16', net: 5_000, long: 6_000, short: 1_000 } }, 'txForeignOi').level, 'green');
+  assert.equal(parseMargin({ stat: '很抱歉' }), null);
+  assert.equal(parseTxForeignOi([{ Date: '20261216', ContractCode: '臺股期貨', Item: '外資及陸資', 'OpenInterest(Long)': '0', 'OpenInterest(Short)': '0', 'OpenInterest(Net)': '0' }]), null);
+  const parsed = parseMargin({
+    stat: 'OK', date: '20261217',
+    tables: [{ fields: ['項目', '買進', '賣出', '現金(券)償還', '前日餘額', '今日餘額'], data: [
+      ['融資(交易單位)', '1', '1', '1', '1', '1'],
+      ['融資金額(仟元)', '1', '1', '1', '10,000,000', '10,100,000'],
+    ] }],
+  });
+  assert.deepEqual(parsed, { date: '2026-12-17', previous: 10_000_000_000, balance: 10_100_000_000 });
+  assert.equal(parseTxForeignOi([
+    { Date: '20261216', ContractCode: '小型臺指期貨', Item: '外資及陸資', 'OpenInterest(Long)': '9', 'OpenInterest(Short)': '1', 'OpenInterest(Net)': '8' },
+    { Date: '20261216', ContractCode: '臺股期貨', Item: '外資及陸資', 'OpenInterest(Long)': '1000', 'OpenInterest(Short)': '81000', 'OpenInterest(Net)': '-80000' },
+  ])?.net, -80_000);
+  assert.equal(parseTxForeignOi([
+    { Date: '20261216', ContractCode: '臺股期貨', Item: '外資及陸資', 'OpenInterest(Long)': '1', 'OpenInterest(Short)': '1', 'OpenInterest(Net)': '5' },
+  ]), null);
+});
+
+await test('解讀可提融資餘額與台指期外資未平倉，仍不給買賣建議', () => {
   const prompt = buildPrompt('數據');
   assert.match(prompt, /先寫台股：加權指數漲跌、成交值/);
+  assert.match(prompt, /融資餘額、台指期外資未平倉/);
   assert.match(prompt, /美股、美債、美元只當背景/);
   assert.match(prompt, /可以寫大盤、成交量/);
-  assert.match(prompt, /融資、期貨/);
+  assert.match(prompt, /不得給任何買賣/);
+  assert.match(prompt, /選擇權、融資維持率/);
   assert.doesNotMatch(prompt, /數據裡沒有台股大盤指數/);
   const facts = buildFacts(evaluateRisk({
     ...empty,
@@ -185,7 +226,16 @@ await test('解讀先講台股；大盤與成交量可寫，融資與期貨仍�
   assert.match(facts, /加權指數：最近一個交易日 \+1\.00%/);
   const wording = checkCommentary('大盤成交量與量能都偏低，這句只在確認這些用詞沒有被擋下來。', facts);
   assert.deepEqual(wording.filter(p => /成交量|量能|大盤/.test(p)), []);
-  assert.match(checkCommentary('若把融資餘額寫進來，這句應該被退回，因為這次還沒有這個指標。', facts).join(''), /融資/);
+  assert.match(checkCommentary('若把選擇權買賣權比寫進來，這句應該被退回，因為這次沒有這個指標。', facts).join(''), /選擇權/);
+  const withNew = buildFacts(evaluateRisk({
+    ...empty,
+    margin: { date: '2026-12-17', previous: 100e8, balance: 101e8 },
+    txForeignOi: { date: '2026-12-16', net: -80_000, long: 1_000, short: 81_000 },
+  }, 'now'));
+  assert.match(withNew, /融資餘額 101 億元/);
+  assert.match(withNew, /台指期貨外資未平倉淨額為淨空 80,000 口/);
+  assert.deepEqual(checkCommentary('融資餘額 101 億元，較前日增加。台指期外資未平倉是淨空 80,000 口，開盤後可再看是否變化。', withNew), []);
+  assert.match(checkCommentary('台指期外資未平倉轉為淨多 80,000 口，這句把方向寫反了，需要退回。', withNew).join(''), /淨空/);
   assert.match(checkCommentary('加權指數今天明顯下跌，權值股波動可能放大，需要對照成交值。', facts).join(''), /方向寫反/);
   assert.deepEqual(checkCommentary('加權指數上漲，成交值約為近期均量，開盤後可觀察法人是否轉向。', facts), []);
 });

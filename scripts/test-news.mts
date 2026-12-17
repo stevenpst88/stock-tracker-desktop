@@ -167,7 +167,8 @@ await test('綜合分析送出前：限制長度、只留已知新聞網域、�
 });
 
 await test('指標解讀的提示詞與核對規則沒有被綜合分析放寬', () => {
-  assert.match(buildPrompt('數據'), /不要寫個股價位、技術線型、融資、期貨、營收、財報或新聞/);
+  assert.match(buildPrompt('數據'), /不要寫個股價位、技術線型、選擇權、融資維持率、營收、財報或新聞/);
+  assert.match(buildPrompt('數據'), /融資餘額、台指期外資未平倉/);
   assert.match(buildPrompt('數據'), /可以寫大盤、成交量/);
   assert.match(buildPrompt('數據'), /不得給任何買賣/);
   assert.match(checkCommentary('這段指標解讀建議加碼，其他內容只是湊長度用的句子。', '美債 5.08%').join(''), /買賣建議/);
