@@ -4,12 +4,15 @@
 export type RiskLevel = 'red' | 'yellow' | 'green' | 'info' | 'unknown';
 export type RiskGroupKey = 'rates' | 'us' | 'flow' | 'fx';
 export type RiskItemKey =
-  | 'us10y' | 'sox' | 'nasdaq' | 'tsmAdr' | 'foreign' | 'trust' | 'dealer' | 'vix' | 'usdTwd' | 'dxy';
+  | 'us10y' | 'sox' | 'nasdaq' | 'tsmAdr' | 'taiex' | 'turnover' | 'foreign' | 'trust' | 'dealer' | 'vix' | 'usdTwd' | 'dxy';
 
 export interface DailyClose { date: string; close: number }
 
 /** 單日三大法人買賣超（億元） */
 export interface InstitutionalDay { date: string; foreign: number; trust: number; dealer: number }
+
+/** 證交所上市大盤一日：加權收盤與成交金額（元）。由舊到新。 */
+export interface TwMarketDay { date: string; index: number; turnover: number }
 
 export interface RiskInputs {
   us10y: DailyClose[];
@@ -22,6 +25,8 @@ export interface RiskInputs {
   tsmTw: DailyClose[];
   /** 由舊到新 */
   institutional: InstitutionalDay[];
+  /** 證交所上市大盤；缺資料時用空陣列，不要填 0 */
+  twMarket: TwMarketDay[];
 }
 
 export interface RiskExplain {
@@ -55,6 +60,8 @@ export const THRESHOLDS = {
   vix: { yellow: 20, red: 30 },
   usdTwd: { yellow: 0.5, red: 1 },
   foreign: { yellow: -100, red: -300, streak: 3 },
+  /** 今日成交金額 ÷ 前 5 個交易日平均，百分比 */
+  turnover: { yellowPct: 70, redPct: 50 },
 } as const;
 
 /** 比較「近 5 個交易日」 */
@@ -111,6 +118,18 @@ const TEXT: Record<RiskItemKey, Text> = {
     impact: ['ADR 大跌時，台積電開盤與加權指數容易跟著走弱', '溢價長期存在，看變化比看絕對值有意義'],
     checks: ['注意兩地收盤時間不同，溢價只是估算'],
   },
+  taiex: {
+    what: '台灣證券交易所發行量加權股價指數的單日漲跌幅。',
+    rule: `單日 ≤${THRESHOLDS.indexDrop.yellow}% 為留意，≤${THRESHOLDS.indexDrop.red}% 為警示。上漲不亮燈。`,
+    impact: ['大盤跌幅擴大時，權值股與整體持股的市值波動通常跟著放大'],
+    checks: ['對照成交值是高於還是低於近期均量', '對照三大法人是買超還是賣超'],
+  },
+  turnover: {
+    what: '上市股票成交金額，和前 5 個交易日的平均相比，用來看出量能偏高還是偏弱。',
+    rule: `低於或等於近 5 日均量的 ${THRESHOLDS.turnover.yellowPct}% 為留意，低於或等於 ${THRESHOLDS.turnover.redPct}% 為警示。高於均量只顯示比例，不另外亮燈。`,
+    impact: ['量能明顯低於近期時，當天價格波動的代表性較弱'],
+    checks: ['對照加權指數是上漲還是下跌', '這是全體市場的成交金額，不是單一持股的成交量'],
+  },
   foreign: {
     what: '外資現貨買賣超（含外資自營商），收盤後公布。',
     rule: `單日賣超 ≥${-THRESHOLDS.foreign.yellow} 億為留意；≥${-THRESHOLDS.foreign.red} 億或連續 ${THRESHOLDS.foreign.streak} 日賣超為警示。`,
@@ -151,6 +170,7 @@ const TEXT: Record<RiskItemKey, Text> = {
 
 const LABEL: Record<RiskItemKey, string> = {
   us10y: '美債 10 年期', sox: '費城半導體', nasdaq: '那斯達克', tsmAdr: '台積電 ADR',
+  taiex: '加權指數', turnover: '成交值',
   foreign: '外資現貨', trust: '投信', dealer: '自營商', vix: 'VIX 恐慌指數', usdTwd: '美元／台幣', dxy: '美元指數',
 };
 
@@ -180,13 +200,28 @@ function us10yItem(s: DailyClose[]): RiskItem {
     `殖利率 ${v.toFixed(2)}%，近 ${x.days} 個交易日從 ${x.base.close.toFixed(2)}% 變動 ${signed(bp, 0)}bp，${speed}${height}`);
 }
 
-function indexItem(key: 'sox' | 'nasdaq', s: DailyClose[]): RiskItem {
+function indexItem(key: 'sox' | 'nasdaq' | 'taiex', s: DailyClose[], digits = 0): RiskItem {
   const x = latest(s);
   if (!x) return missing(key);
   const t = THRESHOLDS.indexDrop;
   const level: RiskLevel = x.dayPct <= t.red ? 'red' : x.dayPct <= t.yellow ? 'yellow' : 'green';
-  return make(key, level, `${signed(x.dayPct)}%`, num(x.last.close, 0), dir(x.dayPct), x.last.date,
-    `最近一個交易日 ${signed(x.dayPct)}%，收在 ${num(x.last.close, 0)}；近 ${x.days} 日累計 ${signed(x.periodPct)}%。`);
+  return make(key, level, `${signed(x.dayPct)}%`, num(x.last.close, digits), dir(x.dayPct), x.last.date,
+    `最近一個交易日 ${signed(x.dayPct)}%，收在 ${num(x.last.close, digits)}；近 ${x.days} 日累計 ${signed(x.periodPct)}%。`);
+}
+
+function turnoverItem(days: TwMarketDay[]): RiskItem {
+  const rows = days.filter(d => d.index > 0 && d.turnover > 0);
+  if (rows.length < LOOKBACK + 1) return missing('turnover');
+  const last = rows[rows.length - 1];
+  const prior = rows.slice(-1 - LOOKBACK, -1);
+  const avg = prior.reduce((s, d) => s + d.turnover, 0) / prior.length;
+  if (!(avg > 0)) return missing('turnover');
+  const pct = Math.round(last.turnover / avg * 1000) / 10;
+  const t = THRESHOLDS.turnover;
+  const level: RiskLevel = pct <= t.redPct ? 'red' : pct <= t.yellowPct ? 'yellow' : 'green';
+  const yi = (n: number) => num(n / 1e8, 0);
+  return make('turnover', level, `${yi(last.turnover)} 億`, `5 日均量 ${pct}%`, dir(pct - 100), last.date,
+    `成交金額 ${yi(last.turnover)} 億元，前 ${LOOKBACK} 個交易日平均 ${yi(avg)} 億元，為均量的 ${pct}%。`);
 }
 
 function vixItem(s: DailyClose[]): RiskItem {
@@ -266,10 +301,12 @@ function group(key: RiskGroupKey, label: string, items: RiskItem[]): RiskGroup {
 }
 
 export function evaluateRisk(input: RiskInputs, fetchedAt: string): RiskBoard {
+  const market = input.twMarket ?? [];
+  const taiex = market.filter(d => d.index > 0).map(d => ({ date: d.date, close: d.index }));
   const groups = [
     group('rates', '利率', [us10yItem(input.us10y)]),
     group('us', '美股半導體', [indexItem('sox', input.sox), indexItem('nasdaq', input.nasdaq), adrItem(input.tsmAdr, input.tsmTw, input.usdTwd)]),
-    group('flow', '籌碼情緒', [...instItems(input.institutional), vixItem(input.vix)]),
+    group('flow', '籌碼情緒', [indexItem('taiex', taiex, 2), turnoverItem(market), ...instItems(input.institutional), vixItem(input.vix)]),
     group('fx', '匯率資金', [usdTwdItem(input.usdTwd), dxyItem(input.dxy)]),
   ];
   return {

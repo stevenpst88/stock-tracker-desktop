@@ -1,8 +1,8 @@
-// 市場風險燈號服務：Yahoo 日收盤＋證交所三大法人＋公司產業別。只有記憶體快取，不寫 DB。
+// 市場風險燈號服務：Yahoo 日收盤、證交所三大法人、上市大盤（加權與成交金額）、公司產業別。只有記憶體快取，不寫 DB。
 import type { DbExecutor } from '../db/types.ts';
 import type { IMarketDataProvider } from '../providers/IPriceProvider.ts';
 import { evaluateRisk, sectorFromCode, sectorFromText } from '../../shared/risk.ts';
-import type { DailyClose, InstitutionalDay, RiskBoard, SectorMap } from '../../shared/risk.ts';
+import type { DailyClose, InstitutionalDay, RiskBoard, SectorMap, TwMarketDay } from '../../shared/risk.ts';
 
 const BOARD_TTL_MS = 10 * 60_000;
 /** 有項目抓失敗時只快取一下，讓下次重試 */
@@ -14,6 +14,8 @@ const MAX_LOOKBACK_DAYS = 12;
 const TIMEOUT_MS = 15_000;
 
 const BFI82U = 'https://www.twse.com.tw/rwd/zh/fund/BFI82U?response=json';
+/** 上市每日成交資訊（加權收盤、成交金額）。date=當月 1 日會回該月；未設定環境變數就打證交所。 */
+const FMTQIK = 'https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json';
 const INDUSTRY_SOURCES = [
   { url: 'https://openapi.twse.com.tw/v1/opendata/t187ap03_L', code: '公司代號', industry: '產業別' },
   { url: 'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O', code: 'SecuritiesCompanyCode', industry: 'SecuritiesIndustryCode' },
@@ -46,6 +48,62 @@ export function parseInstitutional(raw: unknown): InstitutionalDay | null {
   return { date: `${Number(m[1]) + 1911}-${m[2]}-${m[3]}`, foreign, trust, dealer };
 }
 
+function rocDate(v: string): string {
+  const m = /^(\d{2,3})\/?(\d{2})\/?(\d{2})$/.exec(v.trim());
+  return m ? `${Number(m[1]) + 1911}-${m[2]}-${m[3]}` : '';
+}
+
+function amount(v: unknown): number | null {
+  const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v.replace(/,/g, '').trim()) : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+
+function marketRow(row: unknown): TwMarketDay | null {
+  let date = '';
+  let index: number | null = null;
+  let turnover: number | null = null;
+  if (Array.isArray(row)) {
+    date = rocDate(String(row[0] ?? ''));
+    turnover = amount(row[2]);
+    index = amount(row[4]);
+  } else if (row && typeof row === 'object') {
+    const r = row as Record<string, unknown>;
+    date = rocDate(String(r.Date ?? ''));
+    turnover = amount(r.TradeValue);
+    index = amount(r.TAIEX);
+  }
+  if (!date || index === null || turnover === null || index <= 0 || turnover <= 0) return null;
+  return { date, index, turnover };
+}
+
+/** 證交所 FMTQIK：舊版 data 列或 openapi 物件陣列。格式不符或沒有有效列就回空陣列，不補 0。 */
+export function parseMarketDays(raw: unknown): TwMarketDay[] {
+  const rows = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === 'object' && (raw as { stat?: string }).stat === 'OK' && Array.isArray((raw as { data?: unknown }).data)
+      ? (raw as { data: unknown[] }).data
+      : [];
+  const byDate = new Map<string, TwMarketDay>();
+  for (const row of rows) {
+    const day = marketRow(row);
+    if (day) byDate.set(day.date, day);
+  }
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** 以台北時間取某個月的 1 日，給 FMTQIK 的 date 參數 */
+export function taipeiMonthStart(ms: number, monthsBack = 0): string {
+  const shifted = new Date(ms + 8 * 3600_000);
+  const d = new Date(Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth() - monthsBack, 1));
+  return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}01`;
+}
+
+function fmtqikUrl(date: string): string {
+  const override = process.env.RISK_FMTQIK_URL?.trim();
+  const base = override || FMTQIK;
+  return `${base}${base.includes('?') ? '&' : '?'}date=${date}`;
+}
+
 export class RiskService {
   private readonly provider: IMarketDataProvider;
   private readonly fetchJson: JsonFetcher;
@@ -68,12 +126,13 @@ export class RiskService {
   }
 
   private async build(): Promise<RiskBoard> {
-    const [us10y, sox, nasdaq, vix, usdTwd, dxy, tsmAdr, tsmTw, institutional] = await Promise.all([
+    const [us10y, sox, nasdaq, vix, usdTwd, dxy, tsmAdr, tsmTw, institutional, twMarket] = await Promise.all([
       ...['^TNX', '^SOX', '^IXIC', '^VIX', 'TWD=X', 'DX-Y.NYB', 'TSM', '2330.TW'].map(t => this.closes(t)),
       this.institutional(),
-    ]) as [DailyClose[], DailyClose[], DailyClose[], DailyClose[], DailyClose[], DailyClose[], DailyClose[], DailyClose[], InstitutionalDay[]];
+      this.twMarket(),
+    ]) as [DailyClose[], DailyClose[], DailyClose[], DailyClose[], DailyClose[], DailyClose[], DailyClose[], DailyClose[], InstitutionalDay[], TwMarketDay[]];
     const value = evaluateRisk(
-      { us10y, sox, nasdaq, vix, usdTwd, dxy, tsmAdr, tsmTw, institutional },
+      { us10y, sox, nasdaq, vix, usdTwd, dxy, tsmAdr, tsmTw, institutional, twMarket },
       new Date(this.now()).toISOString(),
     );
     this.board = { until: this.now() + (value.failed.length > 0 ? PARTIAL_TTL_MS : BOARD_TTL_MS), value };
@@ -90,6 +149,26 @@ export class RiskService {
       console.warn(`[Risk] ${ticker} failed:`, (e as Error).message);
       return [];
     }
+  }
+
+  /**
+   * 上市加權收盤與成交金額。這個月抓不到就整段留空，不用上個月冒充今天；
+   * 這個月有資料時才併進上個月，讓月初也能算近 5 日均量。失敗不影響其他指標。
+   */
+  private async twMarket(): Promise<TwMarketDay[]> {
+    const load = async (monthsBack: number): Promise<TwMarketDay[]> => {
+      try {
+        return parseMarketDays(await this.fetchJson(fmtqikUrl(taipeiMonthStart(this.now(), monthsBack))));
+      } catch (e) {
+        console.warn('[Risk] FMTQIK failed:', (e as Error).message);
+        return [];
+      }
+    };
+    const [current, previous] = await Promise.all([load(0), load(1)]);
+    if (current.length === 0) return [];
+    const byDate = new Map<string, TwMarketDay>();
+    for (const day of [...previous, ...current]) byDate.set(day.date, day);
+    return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
   }
 
   /** 最近幾個交易日的三大法人（由舊到新）；最新一天抓不到就回空陣列 */
