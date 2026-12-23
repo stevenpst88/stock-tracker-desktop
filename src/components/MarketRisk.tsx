@@ -154,7 +154,9 @@ const STALE_MS = 24 * 60 * 60_000;
 function Commentary({ c }: { c: RiskCommentary }) {
   const at = new Date(c.generatedAt);
   const stale = Date.now() - at.getTime() > STALE_MS;
+  const hasText = c.text.trim().length > 0;
   const analysis = sanitizeMarketAnalysis(c.analysis);
+  if (!hasText && !analysis) return null;
   return (
     <>
       <div className="mt-3 rounded-xl border border-line bg-glass p-3">
@@ -163,7 +165,13 @@ function Commentary({ c }: { c: RiskCommentary }) {
           <span className="text-[11px] rounded-full border border-line px-2 py-0.5 text-fg-2">AI 產生，可能有錯，以上方數字為準</span>
           {stale && <span className="text-[11px] text-warn">超過一天未更新</span>}
         </div>
-        <p className="text-sm text-fg-2 leading-relaxed whitespace-pre-line">{c.text}</p>
+        {hasText ? (
+          <p className="text-sm text-fg-2 leading-relaxed whitespace-pre-line">{c.text}</p>
+        ) : (
+          <p className="text-sm text-fg-3 leading-relaxed">
+            今日指標解讀未通過核對，暫不顯示；以下為今日已通過核對的市場＋新聞綜合分析。
+          </p>
+        )}
         <p className="text-[11px] text-fg-3 mt-1.5">{at.toLocaleString('zh-TW')} 產生・資料日期 {c.dataAsOf}・{c.model}</p>
       </div>
       {analysis && <MarketAnalysisBlock a={analysis} />}

@@ -447,6 +447,28 @@ export async function runWebApiSuite(label: string, mods: SuiteModules): Promise
       assert.ok(clipped.analysis.text.length <= 4000);
       assert.ok(clipped.analysis.text.endsWith('…'));
       assert.deepEqual(clipped.analysis.sources, []);
+
+      // 指標解讀失敗（text 為空）但綜合分析通過核對時，仍允許寫入並可正常讀取
+      assert.equal((await post({ text: '', model: 'test', dataAsOf: '2026-12-23', analysis })).status, 200);
+      const partial = (await call('/api/risk/commentary')).data;
+      assert.equal(partial.text, '');
+      assert.equal(partial.dataAsOf, '2026-12-23');
+      assert.match(partial.analysis.text, /【新聞重點】/);
+      assert.deepEqual(partial.analysis.sources.map((s: { ref: string }) => s.ref), ['N1', 'N4']);
+
+      // text 為空且沒有合格 analysis 時拒絕寫入（不覆寫現有資料）
+      assert.equal((await post({ text: '', model: 'test', dataAsOf: '2026-12-23' })).status, 400);
+      assert.equal((await post({ text: '', model: 'test', dataAsOf: '2026-12-23', analysis: { text: '今天沒有通過核對的綜合分析。', sources: [] } })).status, 400);
+      // text 有值但不足 20 字時即使帶 analysis 也拒絕
+      assert.equal((await post({ text: '太短', model: 'test', dataAsOf: '2026-12-23', analysis })).status, 400);
+      assert.equal((await call('/api/risk/commentary')).data.dataAsOf, '2026-12-23');
+
+      // 稍後重試成功時可完整覆寫回含指標解讀與綜合分析
+      assert.equal((await post({ text, model: 'test', dataAsOf: '2026-12-23', analysis })).status, 200);
+      const recovered = (await call('/api/risk/commentary')).data;
+      assert.equal(recovered.text, text);
+      assert.match(recovered.analysis.text, /【新聞重點】/);
+
       delete env.jarvisIngestToken;
     });
 

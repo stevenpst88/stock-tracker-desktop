@@ -430,6 +430,7 @@ export interface MarketAnalysis {
 }
 
 export interface RiskCommentary {
+  /** 指標解讀；當日指標解讀未通過核對但綜合分析通過時為空字串 '' */
   text: string;
   model: string;
   /** 解讀依據的最新資料日期 YYYY-MM-DD */

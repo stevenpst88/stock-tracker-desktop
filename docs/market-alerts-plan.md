@@ -41,6 +41,9 @@ A 自動數值燈號 / B 事件行事曆 / C 質化（不亮燈）
 未做：事件倒數、月營收、期貨/融資、油價燈號、景氣燈號（第二階段）；質化筆記、推播、回測（第三階段）。
 
 ## Jarvis AI 解讀（方案 B，2026-12-03 選定）
-- 網頁版：POST /api/risk/commentary（Bearer JARVIS_INGEST_TOKEN，未設則 404，只能寫這一項）；GET 需登入。通過核對的「市場＋新聞綜合分析」附在同一筆的 analysis；沒通過或當天失敗就省略這個欄位，畫面只留指標解讀。
-- 產生器：scripts/jarvis-risk-commentary.mts（--dry-run 可試）；設定檔 ~/.stock-tracker-jarvis.env。
-- 待辦：設定金鑰（Vercel env＋本機設定檔）→ 合併部署 → 接排程（依 Jarvis 守則走 n8n，尚未接）。
+- 網頁版：POST /api/risk/commentary（Bearer JARVIS_INGEST_TOKEN，未設則 404，只能寫這一項）；GET 需登入。通過核對的「市場＋新聞綜合分析」附在同一筆的 analysis；沒通過就省略這個欄位。若當日指標解讀未通過核對但綜合分析通過，仍以 `text: ""` 附 `analysis` 回傳，畫面提示今日指標解讀未通過核對並顯示今日綜合分析，不卡在前一天。
+- 產生器：`scripts/jarvis-risk-commentary.mts`（支援 `--dry-run`、`--retry-if-missing`）；設定檔 `~/.stock-tracker-jarvis.env`。核對失敗時會在 Obsidian 摘要與 `原文/data/YYYY-MM-DD.json` 留存每一版的退回規則與草稿，並在最後一行 stderr 列出各版退回摘要。
+- 排程與自動重試（n8n + `~/jarvis-voice/agents/backtest-agent.py`）：
+  - 主排程：週一至週六 07:30（Asia/Taipei）呼叫 `POST /risk-commentary`（`{"dry_run": false}`）。
+  - 建議補跑排程（PR 合併後由幕僚長接線）：週一至週六 **08:00** 與 **08:30**（Asia/Taipei）各觸發一次重試，呼叫 `POST /risk-commentary` 帶 `{"dry_run": false, "retry_if_missing": true}`（對應 `backtest-agent.py` 加上 `--retry-if-missing` 旗標傳給 `scripts/jarvis-risk-commentary.mts`）。
+  - 冪等行為：07:30 已產出通過核對的指標解讀時，08:00／08:30 會直接印出 `skipped: true` 並 `exit 0`，不呼叫 Ollama 也不覆寫存檔或網頁資料；僅在當日仍缺指標解讀時才重試，並沿用今日已通過核對的綜合分析。

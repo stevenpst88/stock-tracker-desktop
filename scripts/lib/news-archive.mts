@@ -10,12 +10,22 @@ import { NEWS_SOURCE_LABEL } from './news.mts';
 import type { Analysis } from './news-analysis.mts';
 import type { RiskBoard, RiskLevel } from '../../shared/risk.ts';
 
+export interface RejectedAttempt {
+  attempt: number;
+  reasons: string[];
+  draft: string;
+}
+
 export interface ArchiveRun {
   at: string;
   dataAsOf: string;
   indicators: { group: string; label: string; value: string; sub: string; level: RiskLevel; asOf: string | null }[];
   commentary: string | null;
   analysis?: Analysis | null;
+  /** 指標解讀未通過核對時的各版退回規則與草稿（只寫本機存檔，不回傳網頁版） */
+  commentaryRejections?: RejectedAttempt[];
+  /** 綜合分析未通過核對時的各版退回規則與草稿（只寫本機存檔，不回傳網頁版） */
+  analysisRejections?: RejectedAttempt[];
 }
 
 export interface ArchiveData {
@@ -33,9 +43,36 @@ const NOTES_HEADING = '## 事後觀察';
 export const taipeiDate = (ms: number) => new Date(ms + 8 * 3600_000).toISOString().slice(0, 10);
 const taipeiTime = (iso: string) => new Date(Date.parse(iso) + 8 * 3600_000).toISOString().slice(5, 16).replace('T', ' ');
 
-export function toRun(board: RiskBoard, commentary: string | null, at: string, analysis: Analysis | null = null): ArchiveRun {
+export function toRun(
+  board: RiskBoard,
+  commentary: string | null,
+  at: string,
+  analysis: Analysis | null = null,
+  rejections?: { commentary?: RejectedAttempt[]; analysis?: RejectedAttempt[] },
+): ArchiveRun {
   const indicators = board.groups.flatMap(g => g.items.map(i => ({ group: g.label, label: i.label, value: i.value, sub: i.sub, level: i.level, asOf: i.asOf })));
-  return { at, dataAsOf: indicators.map(i => i.asOf ?? '').sort().at(-1) ?? '', indicators, commentary, analysis };
+  const run: ArchiveRun = { at, dataAsOf: indicators.map(i => i.asOf ?? '').sort().at(-1) ?? '', indicators, commentary, analysis };
+  if (rejections?.commentary && rejections.commentary.length > 0) run.commentaryRejections = rejections.commentary;
+  if (rejections?.analysis && rejections.analysis.length > 0) run.analysisRejections = rejections.analysis;
+  return run;
+}
+
+/** 讀取指定日期的原始 JSON 存檔；檔案不存在回 null，內容損毀照常丟錯。 */
+export function readArchive(root: string, date: string): ArchiveData | null {
+  const dataFile = path.join(root, '原文', 'data', `${date}.json`);
+  if (!fs.existsSync(dataFile)) return null;
+  return JSON.parse(fs.readFileSync(dataFile, 'utf8')) as ArchiveData;
+}
+
+/** 今日存檔裡是否已有通過核對的指標解讀 */
+export function hasVerifiedCommentary(d: ArchiveData | null): boolean {
+  return Boolean(d?.runs.some(r => typeof r.commentary === 'string' && r.commentary.trim().length > 0));
+}
+
+/** 取今日存檔裡最新一筆通過核對的市場＋新聞綜合分析 */
+export function latestVerifiedAnalysis(d: ArchiveData | null): Analysis | null {
+  if (!d) return null;
+  return [...d.runs].reverse().find(r => r.analysis)?.analysis ?? null;
 }
 
 /** 同一天重跑：公告與新聞取聯集，執行紀錄往後加 */
@@ -59,10 +96,25 @@ const cell = (s: string) => line(s).replace(/\|/g, '｜');
 const linkText = (s: string) => line(s).replace(/\[/g, '［').replace(/\]/g, '］');
 const front = (date: string, type: string) => `---\ntype: ${type}\ndate: ${date}\ntags: [市場風險]\n---\n`;
 
+function renderRejections(rejections: RejectedAttempt[] | undefined): string[] {
+  if (!rejections || rejections.length === 0) return [];
+  return [
+    '',
+    '### 核對未通過紀錄（僅本機存檔）',
+    ...rejections.flatMap(r => {
+      const reasons = r.reasons.map(line).join('；') || '未註明原因';
+      const draftLines = plain(r.draft.trim() || '（空白草稿）').split('\n').map(l => `  > ${l}`);
+      return [`- 第 ${r.attempt} 版：${reasons}`, ...draftLines];
+    }),
+  ];
+}
+
 export function renderSummary(d: ArchiveData, notes = ''): string {
   const run = d.runs[d.runs.length - 1];
   const withText = [...d.runs].reverse().find(r => r.commentary);
   const analysis = [...d.runs].reverse().find(r => r.analysis)?.analysis;
+  const commentaryRejections = [...d.runs].reverse().find(r => r.commentaryRejections?.length)?.commentaryRejections;
+  const analysisRejections = [...d.runs].reverse().find(r => r.analysisRejections?.length)?.analysisRejections;
   return [
     front(d.date, 'market-risk'),
     `# 市場風險 ${d.date}`,
@@ -76,7 +128,7 @@ export function renderSummary(d: ArchiveData, notes = ''): string {
       '',
       '引用的新聞：',
       ...analysis.sources.map(s => `- ${s.ref}　[${linkText(s.title)}](${s.url})`),
-    ] : ['今天沒有通過核對的綜合分析。']),
+    ] : ['今天沒有通過核對的綜合分析。', ...renderRejections(analysisRejections)]),
     '',
     '## 指標',
     '| 面向 | 指標 | 數值 | 補充 | 燈號 | 資料日 |',
@@ -84,7 +136,9 @@ export function renderSummary(d: ArchiveData, notes = ''): string {
     ...run.indicators.map(i => `| ${cell(i.group)} | ${cell(i.label)} | ${cell(i.value)} | ${cell(i.sub)} | ${LEVEL[i.level]} | ${i.asOf ?? '—'} |`),
     '',
     '## 指標解讀（同步顯示在 app）',
-    withText?.commentary ? plain(withText.commentary) : '今天沒有通過核對的解讀。',
+    ...(withText?.commentary
+      ? [plain(withText.commentary)]
+      : ['今天沒有通過核對的解讀。', ...renderRejections(commentaryRejections)]),
     '',
     `## 重大訊息（${d.announcements.length} 則）`,
     ...d.announcements.map(a => `- ${a.code} ${line(a.name)}｜${line(a.subject)}（${a.date.slice(5)} ${a.time}）`),

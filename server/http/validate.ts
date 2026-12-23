@@ -177,14 +177,16 @@ export function settingKey(k: string): string {
   return k;
 }
 
-/** Jarvis 回傳的解讀。text 的長度與格式沿用原規則；analysis 不合格就省略，不連指標解讀一起退回。 */
+/** Jarvis 回傳的解讀。text 有值時沿用 20–2000 字規則；指標解讀未通過核對時允許 text 為空字串，但必須附合格的 analysis。 */
 export function riskCommentary(body: unknown): { text: string; model: string; dataAsOf: string; analysis?: MarketAnalysis } {
   const b = obj(body);
   const text = typeof b.text === 'string' ? b.text.trim() : '';
-  if (text.length < 20 || text.length > 2000) throw bad('text 長度必須是 20–2000 字');
+  if (text.length > 0 && (text.length < 20 || text.length > 2000)) throw bad('text 長度必須是 20–2000 字');
   if (typeof b.model !== 'string' || !b.model || b.model.length > 80) throw bad('model 格式錯誤');
   if (typeof b.dataAsOf !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.dataAsOf)) throw bad('dataAsOf 格式錯誤');
-  return attachMarketAnalysis({ text, model: b.model, dataAsOf: b.dataAsOf }, b.analysis);
+  const out = attachMarketAnalysis({ text, model: b.model, dataAsOf: b.dataAsOf }, b.analysis);
+  if (text.length === 0 && !out.analysis) throw bad('text 長度必須是 20–2000 字，或提供合格的 analysis');
+  return out;
 }
 
 export function writableSettingKey(k: string): string {
