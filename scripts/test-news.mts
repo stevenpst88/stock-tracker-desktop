@@ -5,8 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fetchNews, htmlToText, parseAnnouncements, parseHeadlines } from './lib/news.mts';
+import type { Headline } from './lib/news.mts';
 import { buildAnalysisPrompt, checkAnalysis, parseSelection, toAnalysis, usableHeadlines } from './lib/news-analysis.mts';
-import { buildFacts, buildPrompt, checkCommentary } from '../server/services/riskCommentary.ts';
+import { ADVICE, buildFacts, buildPrompt, checkCommentary } from '../server/services/riskCommentary.ts';
 import { ANALYSIS_TEXT_MAX, ANALYSIS_TITLE_MAX, attachMarketAnalysis, newsSourceUrl, sanitizeMarketAnalysis } from '../shared/risk.ts';
 import { evaluateRisk } from '../shared/risk.ts';
 import { hasVerifiedCommentary, latestVerifiedAnalysis, readArchive, toRun, writeArchive } from './lib/news-archive.mts';
@@ -282,4 +283,30 @@ await test('存檔退回紀錄與冪等重試：失敗留原因與草稿、重�
   }
 });
 
+await test('prompt 負面約束：指標解讀與新聞綜合分析都寫明 12/23 退回原因，核對規則不變', () => {
+  const p = buildPrompt('數據');
+  // 指標解讀：數據沒提供的價位（高點／低點／前日低點）
+  assert.match(p, /「高點」「低點」「前日低點」/);
+  assert.match(p, /只引用數據裡實際提供的數值/);
+  // 指標解讀：操作建議字眼與 validator 的 ADVICE 對齊
+  for (const w of ['加碼', '減碼', '進場', '出場', '停利']) {
+    assert.ok(p.includes('「' + w + '」'), w);
+    assert.ok(ADVICE.test(w), w);
+  }
+  assert.match(p, /建議買進／賣出／布局／持有/);
+  // 指標解讀：方向與正負號一致
+  assert.match(p, /方向必須和數據的正負號與「程式判定」一致/);
+  assert.match(p, /漲／跌、升值／貶值、買超／賣超、淨多／淨空都不可寫反/);
+  // 核對規則維持嚴格
+  const facts = '加權指數：最近一個交易日 +0.50%';
+  assert.match(checkCommentary('開盤後留意能否守住前日低點，台股今天的表現需要持續觀察變化。', facts).join(''), /低點/);
+  assert.match(checkCommentary('若後續轉弱，投資人不宜加碼，台股今天的表現需要持續觀察變化。', facts).join(''), /加碼/);
+  assert.match(checkCommentary('加權指數下跌，台股今天的表現需要持續觀察後續變化。', facts).join(''), /方向寫反/);
+
+  const item: Headline = { id: 'cnyes|3', title: '標題3', summary: '', content: '內容', url: 'https://news.cnyes.com/news/id/3', codes: [], publishedAt: '2026-12-22T00:00:00Z' };
+  const a = buildAnalysisPrompt('數據', [{ ref: 'N3', item }]);
+  assert.match(a, /每一句句尾都必須附上該句引用的新聞編號，格式為方括號，例如 \[N3\]/);
+  assert.match(a, /找不到出處的數字不要寫/);
+  assert.match(a, /全文不要出現「加碼」「減碼」「進場」「出場」「停利」/);
+});
 console.log(`\n${passed} passed`);
