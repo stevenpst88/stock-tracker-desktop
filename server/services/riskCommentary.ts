@@ -20,7 +20,9 @@ export async function readCommentary(db: DbExecutor): Promise<RiskCommentary | n
     const parsed = JSON.parse(raw) as Partial<RiskCommentary> | null;
     if (!parsed || typeof parsed.text !== 'string' || typeof parsed.model !== 'string') return null;
     if (typeof parsed.dataAsOf !== 'string' || typeof parsed.generatedAt !== 'string') return null;
-    return storedCommentary(parsed as RiskCommentary);
+    const stored = storedCommentary(parsed as RiskCommentary);
+    if (!stored.text.trim() && !stored.analysis) return null;
+    return stored;
   } catch { return null; }
 }
 

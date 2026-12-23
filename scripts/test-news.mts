@@ -9,7 +9,8 @@ import { buildAnalysisPrompt, checkAnalysis, parseSelection, toAnalysis, usableH
 import { buildFacts, buildPrompt, checkCommentary } from '../server/services/riskCommentary.ts';
 import { ANALYSIS_TEXT_MAX, ANALYSIS_TITLE_MAX, attachMarketAnalysis, newsSourceUrl, sanitizeMarketAnalysis } from '../shared/risk.ts';
 import { evaluateRisk } from '../shared/risk.ts';
-import { toRun, writeArchive } from './lib/news-archive.mts';
+import { hasVerifiedCommentary, latestVerifiedAnalysis, readArchive, toRun, writeArchive } from './lib/news-archive.mts';
+import { formatRejectionSummary, runChecked, shouldSkipRetry } from './lib/risk-run.mts';
 
 let passed = 0;
 async function test(name: string, fn: () => void | Promise<void>) {
@@ -172,6 +173,113 @@ await test('指標解讀的提示詞與核對規則沒有被綜合分析放寬',
   assert.match(buildPrompt('數據'), /可以寫大盤、成交量/);
   assert.match(buildPrompt('數據'), /不得給任何買賣/);
   assert.match(checkCommentary('這段指標解讀建議加碼，其他內容只是湊長度用的句子。', '美債 5.08%').join(''), /買賣建議/);
+});
+
+await test('核對失敗紀錄：每版退回規則與草稿都留存，最後錯誤行包含具體原因', async () => {
+  const drafts = ['草稿一：提到低點', '草稿二：提到前波低點', '草稿三：建議加碼'];
+  let idx = 0;
+  const seen: number[] = [];
+  const res = await runChecked({
+    label: '解讀',
+    prompt: '測試提示詞',
+    maxAttempts: 3,
+    ask: async () => drafts[idx++],
+    check: t => t.includes('低點') ? ['提到數據裡沒有的指標或價位：低點'] : ['出現買賣建議用語「加碼」'],
+    onReject: r => seen.push(r.attempt),
+  });
+  assert.equal(res.text, null);
+  assert.deepEqual(seen, [1, 2, 3]);
+  assert.equal(res.rejections.length, 3);
+  assert.equal(res.rejections[0].draft, drafts[0]);
+  assert.deepEqual(res.rejections[2].reasons, ['出現買賣建議用語「加碼」']);
+  assert.match(res.error ?? '', /解讀 3 次都未通過核對/);
+  assert.match(res.error ?? '', /第 1 版：提到數據裡沒有的指標或價位：低點/);
+  assert.match(res.error ?? '', /第 3 版：出現買賣建議用語「加碼」/);
+  assert.equal(formatRejectionSummary(res.rejections).includes('第 2 版'), true);
+
+  // 第 2 版通過時回傳 text 並保留第 1 版的退回紀錄
+  let step = 0;
+  const okRes = await runChecked({
+    label: '解讀',
+    prompt: '測試提示詞',
+    maxAttempts: 3,
+    ask: async () => (step++ === 0 ? '壞草稿' : '合格解讀內容'),
+    check: t => (t === '壞草稿' ? ['提到數據裡沒有的指標或價位：低點'] : []),
+  });
+  assert.equal(okRes.text, '合格解讀內容');
+  assert.equal(okRes.error, null);
+  assert.equal(okRes.rejections.length, 1);
+});
+
+await test('存檔退回紀錄與冪等重試：失敗留原因與草稿、重試缺解讀才跑、成功後略過並沿用綜合分析', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'risk-retry-'));
+  try {
+    const board = evaluateRisk({
+      us10y: series(5.0, 5.01), sox: series(100, 96), nasdaq: series(100, 99),
+      vix: series(18, 17), usdTwd: series(33, 33.1), dxy: series(106, 106.1),
+      tsmAdr: series(350, 347), tsmTw: series(1000, 990),
+      institutional: [{ date: '2026-12-22', foreign: -158.1, trust: -20.6, dealer: 0.1 }],
+      twMarket: [{ date: '2026-12-22', index: 38667.49, turnover: 7314e8 }],
+    }, '2026-12-23T07:30:00+08:00');
+    const news = { announcements: [], headlines: [], failed: [] };
+    const verifiedAnalysis = {
+      text: '【新聞重點】\n測試新聞綜合分析內文超過二十個字。\n【接下來觀察】\n追蹤法人買賣超。',
+      sources: [{ ref: 'N1', title: '台股盤前要聞', url: 'https://news.cnyes.com/news/id/6701855' }],
+    };
+    const rejections = [
+      { attempt: 1, reasons: ['提到數據裡沒有的指標或價位：低點'], draft: '開盤觀察能否守住低點 [[惡意連結]] <script>' },
+      { attempt: 2, reasons: ['提到數據裡沒有的指標或價位：低點'], draft: '開盤觀察能否守住前日低點' },
+    ];
+
+    // 尚未有今日存檔 → 不略過
+    const now0800 = Date.parse('2026-12-23T08:00:00+08:00');
+    const before = shouldSkipRetry(root, now0800);
+    assert.equal(before.skip, false);
+    assert.equal(before.date, '2026-12-23');
+    assert.equal(before.existing, null);
+
+    // 07:30 指標解讀失敗但綜合分析通過
+    const summaryPath = writeArchive(
+      root,
+      toRun(board, null, '2026-12-23T07:30:00+08:00', verifiedAnalysis, { commentary: rejections }),
+      news,
+    );
+    const md1 = fs.readFileSync(summaryPath, 'utf8');
+    assert.match(md1, /今天沒有通過核對的解讀。/);
+    assert.match(md1, /### 核對未通過紀錄（僅本機存檔）/);
+    assert.match(md1, /第 1 版：提到數據裡沒有的指標或價位：低點/);
+    assert.equal(md1.includes('[[' + '惡意連結]]'), false, '草稿中的 Obsidian 語法必須失效');
+    assert.equal(md1.includes('<script>'), false, '草稿中的 HTML 標籤必須失效');
+
+    const raw1 = readArchive(root, '2026-12-23');
+    assert.ok(raw1);
+    assert.equal(raw1.runs[0].commentaryRejections?.length, 2);
+    assert.equal(hasVerifiedCommentary(raw1), false);
+    assert.equal(latestVerifiedAnalysis(raw1)?.sources[0].ref, 'N1');
+
+    // 08:00 檢查：只有綜合分析、缺指標解讀 → 不略過，且可取得已通過核對的綜合分析
+    const at0800 = shouldSkipRetry(root, now0800);
+    assert.equal(at0800.skip, false);
+    assert.equal(latestVerifiedAnalysis(at0800.existing)?.text, verifiedAnalysis.text);
+
+    // 08:00 重試成功寫入指標解讀
+    writeArchive(
+      root,
+      toRun(board, '加權指數單日下跌，外資現貨賣超，開盤觀察成交值。', '2026-12-23T08:00:00+08:00', verifiedAnalysis),
+      news,
+    );
+    const md2 = fs.readFileSync(summaryPath, 'utf8');
+    assert.match(md2, /加權指數單日下跌，外資現貨賣超，開盤觀察成交值。/);
+    assert.equal(md2.includes('今天沒有通過核對的解讀。'), false);
+
+    // 08:30 檢查：已有通過核對的指標解讀 → 略過重試；原始 JSON 仍保留 07:30 的退回紀錄
+    const at0830 = shouldSkipRetry(root, Date.parse('2026-12-23T08:30:00+08:00'));
+    assert.equal(at0830.skip, true);
+    assert.equal(at0830.existing?.runs.length, 2);
+    assert.equal(at0830.existing?.runs[0].commentaryRejections?.length, 2);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 console.log(`\n${passed} passed`);
