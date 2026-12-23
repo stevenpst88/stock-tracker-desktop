@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fetchNews, htmlToText, parseAnnouncements, parseHeadlines } from './lib/news.mts';
 import type { Headline } from './lib/news.mts';
 import { buildAnalysisPrompt, checkAnalysis, parseSelection, toAnalysis, usableHeadlines } from './lib/news-analysis.mts';
-import { ADVICE, buildFacts, buildPrompt, checkCommentary } from '../server/services/riskCommentary.ts';
+import { ADVICE, REASSURE, buildFacts, buildPrompt, checkCommentary } from '../server/services/riskCommentary.ts';
 import { ANALYSIS_TEXT_MAX, ANALYSIS_TITLE_MAX, attachMarketAnalysis, newsSourceUrl, sanitizeMarketAnalysis } from '../shared/risk.ts';
 import { evaluateRisk } from '../shared/risk.ts';
 import { hasVerifiedCommentary, latestVerifiedAnalysis, readArchive, toRun, writeArchive } from './lib/news-archive.mts';
@@ -308,5 +308,31 @@ await test('prompt 負面約束：指標解讀與新聞綜合分析都寫明 12/
   assert.match(a, /每一句句尾都必須附上該句引用的新聞編號，格式為方括號，例如 \[N3\]/);
   assert.match(a, /找不到出處的數字不要寫/);
   assert.match(a, /全文不要出現「加碼」「減碼」「進場」「出場」「停利」/);
+  // 綜合分析：安撫／樂觀字眼與 validator 的 REASSURE 對齊
+  for (const w of ['樂觀', '放心', '無虞', '不足為慮', '無需／不必擔憂', '風險可控', '風險可控／有限', '整體穩定']) {
+    assert.ok(a.includes(w), w);
+    assert.ok(REASSURE.test(w.replace('無需／不必', '無需').replace('可控／有限', '有限')), w);
+  }
+  // 綜合分析：照抄精確數字，不截斷小數、不改寫成口語整數
+  assert.match(a, /照抄原文的精確寫法/);
+  assert.match(a, /不可去掉或截斷小數、不可自行四捨五入/);
+  assert.match(a, /「3萬7千點」/);
+});
+
+await test('綜合分析數字核對：千分位已正規化，截斷小數或改寫成口語整數仍擋下（規則不放寬）', () => {
+  const facts = '加權指數：最近一個交易日 -1.20%，收在 37,271.13；近 5 日累計 -2.10%。\n1 美元兌 33.052 台幣。\n台指期貨外資未平倉淨額為淨空 98,603 口。';
+  const item: Headline = { id: 'cnyes|1', title: '台股收盤', summary: '', content: '市場關注後續。', url: 'https://news.cnyes.com/news/id/1', codes: [], publishedAt: '2026-12-22T00:00:00Z' };
+  const sources = [{ ref: 'N1', item }];
+  const body = (s: string) => `【新聞重點】\n${s}[N1]\n市場關注後續發展，法人動向仍是焦點，相關報導指出外資動向受到關注。[N1]\n【接下來觀察】\n追蹤法人買賣超變化。\n追蹤台幣匯率變化。`;
+  // 照抄原文（含千分位）或只省略千分位：通過
+  for (const s of ['加權指數收在 37,271.13。', '加權指數收在 37271.13。', '台指期外資淨空 98,603 口。', '台指期外資淨空 98603 口。', '美元兌台幣 33.052。']) {
+    assert.deepEqual(checkAnalysis(body(s), facts, sources), [], s);
+  }
+  // 截斷小數、改寫口語整數、四捨五入：仍退回
+  assert.match(checkAnalysis(body('加權指數收在 37271。'), facts, sources).join(''), /數字 37271 .*找不到/);
+  assert.match(checkAnalysis(body('加權指數收在 37,271。'), facts, sources).join(''), /數字 37271 .*找不到/);
+  assert.match(checkAnalysis(body('加權指數跌破3萬7千點大關。'), facts, sources).join(''), /數字 3、7 .*找不到/);
+  assert.match(checkAnalysis(body('美元兌台幣 33.05。'), facts, sources).join(''), /數字 33.05 .*找不到/);
+  assert.match(checkAnalysis(body('台指期外資淨空 98600 口。'), facts, sources).join(''), /數字 98600 .*找不到/);
 });
 console.log(`\n${passed} passed`);

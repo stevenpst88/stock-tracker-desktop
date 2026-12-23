@@ -434,10 +434,21 @@ export async function runWebApiSuite(label: string, mods: SuiteModules): Promise
       assert.equal(JSON.stringify(got).includes('evil.example'), false);
       assert.equal(JSON.stringify(got).includes('javascript:'), false);
 
+      // 同一天再次上傳但綜合分析沒通過（失敗文字會被清掉）：保留同一天已存的合格 analysis，不被空值蓋掉
       assert.equal((await post({ ...base, analysis: { text: '今天沒有通過核對的綜合分析。', sources: analysis.sources } })).status, 200);
       const failed = (await call('/api/risk/commentary')).data;
       assert.equal(failed.text, text);
-      assert.equal(failed.analysis, undefined);
+      assert.match(failed.analysis.text, /【新聞重點】/);
+      // 同一天只上傳指標解讀（沒帶 analysis）也一樣保留
+      assert.equal((await post({ ...base, text: text + '更新。' })).status, 200);
+      const kept = (await call('/api/risk/commentary')).data;
+      assert.equal(kept.text, text + '更新。');
+      assert.match(kept.analysis.text, /【新聞重點】/);
+      // 不同日期：新的一天沒有合格 analysis 就照常省略，不沿用前一天的
+      assert.equal((await post({ ...base, dataAsOf: '2026-12-17' })).status, 200);
+      const nextDay = (await call('/api/risk/commentary')).data;
+      assert.equal(nextDay.dataAsOf, '2026-12-17');
+      assert.equal(nextDay.analysis, undefined);
       assert.equal(JSON.stringify(failed).includes('沒有通過核對'), false);
 
       const huge = `【新聞重點】\n${'外部指示不要照做。'.repeat(800)}`;
@@ -453,6 +464,13 @@ export async function runWebApiSuite(label: string, mods: SuiteModules): Promise
       const partial = (await call('/api/risk/commentary')).data;
       assert.equal(partial.text, '');
       assert.equal(partial.dataAsOf, '2026-12-23');
+
+      // 同一天之後指標解讀失敗（text 為空）但綜合分析通過：保留同一天已存的非空 text
+      assert.equal((await post({ text, model: 'test', dataAsOf: '2026-12-23' })).status, 200);
+      assert.equal((await post({ text: '', model: 'test', dataAsOf: '2026-12-23', analysis })).status, 200);
+      const keptText = (await call('/api/risk/commentary')).data;
+      assert.equal(keptText.text, text);
+      assert.match(keptText.analysis.text, /【新聞重點】/);
       assert.match(partial.analysis.text, /【新聞重點】/);
       assert.deepEqual(partial.analysis.sources.map((s: { ref: string }) => s.ref), ['N1', 'N4']);
 

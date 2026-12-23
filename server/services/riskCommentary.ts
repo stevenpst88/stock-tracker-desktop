@@ -26,8 +26,19 @@ export async function readCommentary(db: DbExecutor): Promise<RiskCommentary | n
   } catch { return null; }
 }
 
+/**
+ * 寫入解讀。同一 dataAsOf 已存的合格內容不被空值蓋掉：
+ * 新上傳的 analysis 缺少或不合格、而同一天已有合格 analysis 時保留既有 analysis；
+ * 新上傳的 text 為空、而同一天已有非空 text 時保留既有 text。不同日期照常整筆換成新日期的資料。
+ */
 export async function saveCommentary(db: DbExecutor, c: RiskCommentary): Promise<void> {
-  await setSetting(db, COMMENTARY_KEY, JSON.stringify(storedCommentary(c)));
+  const next = storedCommentary(c);
+  const prev = await readCommentary(db);
+  if (prev && prev.dataAsOf === next.dataAsOf) {
+    if (!next.analysis && prev.analysis) next.analysis = prev.analysis;
+    if (!next.text.trim() && prev.text.trim()) next.text = prev.text;
+  }
+  await setSetting(db, COMMENTARY_KEY, JSON.stringify(next));
 }
 
 /** 容易寫反的方向由程式判定，附在數據後面讓模型照用 */
