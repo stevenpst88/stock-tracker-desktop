@@ -95,6 +95,16 @@ export function parseMarketDays(raw: unknown): TwMarketDay[] {
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/** FMTQIK 正常回應、但該月還沒有交易日；其他無法解析的回應視為失敗。 */
+function isEmptyMarketMonth(raw: unknown): boolean {
+  if (Array.isArray(raw)) return raw.length === 0;
+  if (!raw || typeof raw !== 'object') return false;
+  const r = raw as { stat?: unknown; data?: unknown };
+  const emptyData = Array.isArray(r.data) && r.data.length === 0;
+  if (r.stat === 'OK') return emptyData;
+  return r.stat === '很抱歉，沒有符合條件的資料!' && (r.data == null || emptyData);
+}
+
 function ymd(v: string): string {
   const m = /^(\d{4})(\d{2})(\d{2})$/.exec(v.trim());
   return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
@@ -205,22 +215,24 @@ export class RiskService {
   }
 
   /**
-   * 上市加權收盤與成交金額。這個月抓不到就整段留空，不用上個月冒充今天；
-   * 這個月有資料時才併進上個月，讓月初也能算近 5 日均量。失敗不影響其他指標。
+   * 上市加權收盤與成交金額。這個月正常回應但尚無交易日時，沿用上個月最近交易日並保留原日期；
+   * 這個月抓取失敗或回應異常就整段留空。兩個月都有資料時合併，讓月初也能算近 5 日均量。
    */
   private async twMarket(): Promise<TwMarketDay[]> {
-    const load = async (monthsBack: number): Promise<TwMarketDay[]> => {
+    const now = this.now();
+    const load = async (monthsBack: number): Promise<{ days: TwMarketDay[]; noData: boolean }> => {
       try {
-        return parseMarketDays(await this.fetchJson(fmtqikUrl(taipeiMonthStart(this.now(), monthsBack))));
+        const raw = await this.fetchJson(fmtqikUrl(taipeiMonthStart(now, monthsBack)));
+        return { days: parseMarketDays(raw), noData: isEmptyMarketMonth(raw) };
       } catch (e) {
         console.warn('[Risk] FMTQIK failed:', (e as Error).message);
-        return [];
+        return { days: [], noData: false };
       }
     };
     const [current, previous] = await Promise.all([load(0), load(1)]);
-    if (current.length === 0) return [];
+    if (current.days.length === 0 && !current.noData) return [];
     const byDate = new Map<string, TwMarketDay>();
-    for (const day of [...previous, ...current]) byDate.set(day.date, day);
+    for (const day of [...previous.days, ...current.days]) byDate.set(day.date, day);
     return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
   }
 
