@@ -282,4 +282,168 @@ await test('AI 解讀核對：燈號等級寫高與安撫語氣會被擋', () =>
   assert.deepEqual(checkCommentary('VIX 恐慌指數 31.0，目前為警示狀態，需要留意市場波動放大。', red), []);
 });
 
+await test('FMTQIK：月初跨月、跨年尚無交易日時沿用上月最近交易日', async () => {
+  const provider: IMarketDataProvider = { fetchTickerQuote: async () => null, fetchTickerBars: async () => [] };
+  const row = (date: string, index: string, value: string) => [date, '1', value, '1', index, '1'];
+  const month = (prefix: string, dates: string[]) => ({
+    stat: 'OK',
+    data: dates.map((d, i) =>
+      row(prefix + '/' + d, i < 5 ? '100' : '97.5', i < 5 ? '10000000000' : '6000000000')).reverse(),
+  });
+  const empties: unknown[] = [
+    { stat: '很抱歉，沒有符合條件的資料!' },
+    { stat: '很抱歉，沒有符合條件的資料!', data: [] },
+    { stat: 'OK', data: [] },
+    [],
+  ];
+  const december = month('115/12', ['23', '24', '28', '29', '30', '31']);
+  const february = month('116/02', ['19', '22', '23', '24', '25', '26']);
+  const cases = [
+    { time: '2027-01-01T00:00:00+08:00', current: '20270101', previous: '20261201', data: december, asOf: '2026-12-31' },
+    ...['01', '02', '03', '04'].map(d => ({
+      time: '2027-01-' + d + 'T07:30:00+08:00', current: '20270101', previous: '20261201', data: december, asOf: '2026-12-31',
+    })),
+    { time: '2027-03-01T07:30:00+08:00', current: '20270301', previous: '20270201', data: february, asOf: '2027-02-26' },
+  ];
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  try {
+    for (const c of cases) {
+      for (const emptyMonth of empties) {
+        const requested: string[] = [];
+        const s = new RiskService(provider, async url => {
+          if (url.includes('FMTQIK')) {
+            const date = new URL(url).searchParams.get('date')!;
+            requested.push(date);
+            if (date === c.current) return emptyMonth;
+            if (date === c.previous) return c.data;
+            throw new Error('unexpected month ' + date);
+          }
+          throw new Error('offline');
+        }, () => Date.parse(c.time));
+        const b = await s.getBoard();
+        const items = b.groups.flatMap(g => g.items);
+        const taiex = items.find(i => i.key === 'taiex')!;
+        const turnover = items.find(i => i.key === 'turnover')!;
+        assert.deepEqual(requested.sort(), [c.previous, c.current].sort());
+        assert.equal(taiex.value, '-2.50%');
+        assert.equal(taiex.level, 'yellow');
+        assert.equal(taiex.asOf, c.asOf);
+        assert.equal(turnover.value, '60 億');
+        assert.equal(turnover.sub, '5 日均量 60%');
+        assert.equal(turnover.asOf, c.asOf);
+        assert.ok(!b.failed.includes('taiex') && !b.failed.includes('turnover'));
+        const days = await (s as unknown as { twMarket(): Promise<TwMarketDay[]> }).twMarket();
+        assert.deepEqual(days, parseMarketDays(c.data));
+        assert.equal(days.length, 6);
+      }
+    }
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.equal(taipeiMonthStart(Date.parse('2026-12-31T15:59:59Z')), '20261201');
+  assert.equal(taipeiMonthStart(Date.parse('2026-12-31T16:00:00Z')), '20270101');
+  assert.equal(taipeiMonthStart(Date.parse('2026-12-31T16:00:00Z'), 1), '20261201');
+});
+
+await test('FMTQIK：本月與上月合併後由舊到新排序，同日以本月為準且不重複', async () => {
+  const provider: IMarketDataProvider = { fetchTickerQuote: async () => null, fetchTickerBars: async () => [] };
+  const row = (date: string, index: string) => [date, '1', '10000000000', '1', index, '1'];
+  const s = new RiskService(provider, async url => {
+    const date = new URL(url).searchParams.get('date');
+    if (date === '20270101') return { stat: 'OK', data: [
+      row('116/01/05', '102'), row('116/01/04', '100'), row('116/01/04', '101'),
+    ] };
+    if (date === '20261201') return { stat: 'OK', data: [
+      row('116/01/04', '90'), row('115/12/31', '99'), row('115/12/30', '98'), row('115/12/31', '99'),
+    ] };
+    throw new Error('offline');
+  }, () => Date.parse('2027-01-05T15:00:00+08:00'));
+  const days = await (s as unknown as { twMarket(): Promise<TwMarketDay[]> }).twMarket();
+  assert.deepEqual(days.map(d => [d.date, d.index]), [
+    ['2026-12-30', 98], ['2026-12-31', 99], ['2027-01-04', 101], ['2027-01-05', 102],
+  ]);
+});
+
+await test('FMTQIK：網路、HTTP、異常回應或兩個月皆無資料時仍顯示無資料', async () => {
+  const provider: IMarketDataProvider = { fetchTickerQuote: async () => null, fetchTickerBars: async () => [] };
+  const now = () => Date.parse('2027-01-04T07:30:00+08:00');
+  const previous = { stat: 'OK', data: ['23', '24', '28', '29', '30', '31'].map(d =>
+    ['115/12/' + d, '1', '10000000000', '1', '100', '1']) };
+  const noData = { stat: '很抱歉，沒有符合條件的資料!' };
+  const failures: unknown[] = [
+    new Error('network down'),
+    null,
+    { stat: '系統忙碌中' },
+    { stat: '系統忙碌中', data: [] },
+    { stat: '查詢日期大於今日，請重新查詢!' },
+    { stat: 'OK' },
+    { stat: 'OK', data: 'bad' },
+    { stat: 'OK', data: [['壞']] },
+    ['壞'],
+  ];
+  const check = async (s: RiskService, label: string) => {
+    const days = await (s as unknown as { twMarket(): Promise<TwMarketDay[]> }).twMarket();
+    assert.deepEqual(days, [], label);
+    const b = await s.getBoard();
+    assert.ok(b.failed.includes('taiex') && b.failed.includes('turnover'), label);
+    for (const i of b.groups.flatMap(g => g.items).filter(i => i.key === 'taiex' || i.key === 'turnover')) {
+      assert.equal(i.value, '—', label);
+      assert.equal(i.asOf, null, label);
+    }
+  };
+  const service = (current: unknown, prev: unknown) => new RiskService(provider, async url => {
+    if (!url.includes('FMTQIK')) throw new Error('offline');
+    const value = new URL(url).searchParams.get('date') === '20270101' ? current : prev;
+    if (value instanceof Error) throw value;
+    return value;
+  }, now);
+
+  const originalFetch = globalThis.fetch;
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  try {
+    for (const failure of failures) {
+      await check(service(failure, previous), failure instanceof Error ? failure.message : JSON.stringify(failure));
+    }
+    await check(service(noData, noData), '兩個月皆無資料');
+    await check(service({ stat: 'OK', data: [] }, { stat: 'OK', data: [] }), '兩個月皆為空陣列');
+    await check(service(noData, new Error('previous month down')), '上月抓取失敗');
+
+    for (const status of [403, 429, 500, 503]) {
+      globalThis.fetch = async input => {
+        const url = String(input);
+        if (url.includes('FMTQIK') && new URL(url).searchParams.get('date') === '20270101') {
+          return new Response(JSON.stringify(noData), { status });
+        }
+        if (url.includes('FMTQIK')) return new Response(JSON.stringify(previous), { status: 200 });
+        throw new Error('offline');
+      };
+      await check(new RiskService(provider, undefined, now), 'HTTP ' + status);
+    }
+    globalThis.fetch = async input => {
+      const url = String(input);
+      if (url.includes('FMTQIK') && new URL(url).searchParams.get('date') === '20270101') {
+        return new Response('<html>unavailable</html>', { status: 200 });
+      }
+      if (url.includes('FMTQIK')) return new Response(JSON.stringify(previous), { status: 200 });
+      throw new Error('offline');
+    };
+    await check(new RiskService(provider, undefined, now), '非 JSON 回應');
+
+    // 本月有足夠資料、上月失敗時，維持原本行為：仍使用本月資料。
+    const currentOnly = new RiskService(provider, async url => {
+      if (url.includes('FMTQIK') && new URL(url).searchParams.get('date') === '20270101') {
+        return { stat: 'OK', data: previous.data.map((r, i) => ['116/01/0' + (i + 1), ...r.slice(1)]) };
+      }
+      throw new Error('offline');
+    }, () => Date.parse('2027-01-08T15:00:00+08:00'));
+    const b = await currentOnly.getBoard();
+    assert.ok(!b.failed.includes('taiex') && !b.failed.includes('turnover'));
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.warn = originalWarn;
+  }
+});
+
 console.log(`\n${passed} passed`);
